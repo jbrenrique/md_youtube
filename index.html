@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+<meta name="description" content="Videos de YouTube con controles para la pulsera de los Meta Ray-Ban Display.">
+<meta name="mrbd-web-app-capable" content="yes">
+<!-- YouTube rechaza el reproductor (error 153) si no recibe el origen de la página. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#000000">
+<title>Mis videos</title>
+<link rel="icon" type="image/png" sizes="96x96" href="data:image/png;base64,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">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a;--fill:#2a2412}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:600px;height:600px;overflow:hidden;background:#000;color:var(--ink);font:22px/1.25 system-ui,Roboto,sans-serif}
+button,input{font:inherit;color:inherit;background:none;border:0;outline:0;text-align:left}
+.f{border:4px solid transparent;border-radius:18px}
+.f:focus{border-color:var(--on);background:var(--fill);box-shadow:0 0 14px #ffd24a66}
+#app{position:relative;width:600px;height:600px;overflow:hidden}
+.bar{display:flex;height:88px;position:relative;z-index:2;background:#000}
+.bar .f{flex:1;height:88px;text-align:center;font-size:21px;color:var(--soft)}
+.bar .f.sel{color:var(--on);font-weight:700}
+.bar .f.back{flex:1;text-align:left;padding:0 16px;color:var(--ink);font-size:24px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win{position:absolute;top:96px;left:0;right:0;bottom:0;overflow:hidden}
+.track{transition:transform .16s ease-out}
+.card{display:flex;gap:16px;align-items:center;width:600px;height:140px;padding:8px}
+.card .th{position:relative;flex:none;width:204px;height:115px;border-radius:10px;overflow:hidden;background:#222}
+.card .th.round{width:104px;height:104px;border-radius:50%}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.dur{position:absolute;right:6px;bottom:6px;background:#000;padding:1px 7px;border-radius:6px;font-size:18px}
+.seen{position:absolute;left:0;bottom:0;height:6px;background:var(--on)}
+.tx{min-width:0;flex:1}
+.t{font-size:23px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.s{font-size:19px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+.row{display:flex;align-items:center;justify-content:space-between;width:600px;height:92px;padding:0 20px;font-size:24px}
+.row .v{color:var(--on)}
+.note{padding:20px;font-size:23px;color:var(--soft)}
+.field{width:600px;height:92px;padding:0 20px;font-size:26px;border-color:var(--line)}
+.code{font-size:62px;font-weight:700;letter-spacing:3px;color:var(--on);text-align:center;padding:26px 0;white-space:nowrap}
+.big{padding:10px 24px;font-size:27px;text-align:center}
+.vid{width:600px;height:338px;background:#111}
+.vid iframe{width:600px;height:338px;border:0;display:block;pointer-events:none}
+.low{position:absolute;top:342px;left:0;right:0;bottom:0;transition:opacity .4s}
+.low.dim{opacity:.35}
+.pt{height:32px;padding:0 12px;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg{display:flex;align-items:center;gap:12px;height:30px;padding:0 12px;font-size:19px;font-variant-numeric:tabular-nums}
+.pg .b{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.pg .b i{display:block;height:100%;width:0;background:var(--on)}
+.main{display:flex;align-items:center;justify-content:space-between;width:600px;height:94px;padding:0 22px;border-color:var(--line);font-size:24px}
+.main b{font-size:28px}
+.acts{display:flex;gap:6px;margin-top:4px}
+.acts .f{flex:1;height:90px;text-align:center;font-size:22px;border-color:var(--line)}
+.acts .f:focus,.main:focus,.field:focus{border-color:var(--on)}
+/* Página de configuración, para el celular */
+body.setup,html.setup{width:auto;height:auto;overflow:auto}
+.setup #app{height:auto;overflow:visible;padding:28px 26px 60px}
+.setup h1{font-size:36px;margin-bottom:12px}
+.setup h2{font-size:27px;margin:34px 0 10px;color:var(--on)}
+.setup p,.setup li{font-size:23px;line-height:1.45;margin-bottom:12px}
+.setup ol{padding-left:32px}
+.setup a{color:#8fd3ff}
+.setup label{display:block;font-size:22px;margin:18px 0 6px}
+.setup input,.setup textarea{width:100%;padding:18px;border:2px solid #77746c;border-radius:12px;font:22px monospace;color:var(--ink);background:#111}
+.setup textarea{height:190px;word-break:break-all}
+.setup button{width:100%;padding:20px;margin-top:18px;border-radius:14px;background:var(--on);color:#000;font-weight:700;text-align:center;font-size:25px}
+.setup .err{color:#ff9d8a;min-height:30px;margin-top:12px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+/* App de videos para Meta Ray-Ban Display: 600x600, flechas + Enter.
+   Las claves de Google NO van en este archivo: llegan en la dirección
+   (?id=…&clave=…), que se arma en la página ?configurar desde el celular. */
+const API = "https://www.googleapis.com/youtube/v3/";
+const SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
+const app = document.getElementById("app");
+const q = new URLSearchParams(location.search);
+
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem("mv." + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("mv." + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem("mv." + k); } catch {} }
+};
+function h(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+function btn(cls, fn, ...kids) {
+  const b = h("button", "f " + cls, ...kids);
+  b.type = "button";
+  b.addEventListener("click", fn);
+  return b;
+}
+const unesc = s => new DOMParser().parseFromString(s || "", "text/html").documentElement.textContent;
+function clock(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const H = Math.floor(s / 3600), M = Math.floor(s / 60) % 60, S = String(s % 60).padStart(2, "0");
+  return H ? `${H}:${String(M).padStart(2, "0")}:${S}` : `${M}:${S}`;
+}
+function isoSecs(d) {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || "");
+  return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0;
+}
+function ago(iso) {
+  const min = (Date.now() - Date.parse(iso)) / 6e4;
+  if (!(min >= 0)) return "";
+  const f = (n, one, many) => `hace ${n} ${n === 1 ? one : many}`;
+  if (min < 60) return f(Math.max(1, Math.floor(min)), "minuto", "minutos");
+  if (min < 1440) return f(Math.floor(min / 60), "hora", "horas");
+  if (min < 43200) return f(Math.floor(min / 1440), "día", "días");
+  if (min < 525600) return f(Math.floor(min / 43200), "mes", "meses");
+  return f(Math.floor(min / 525600), "año", "años");
+}
+
+/* ---------- Cuenta de Google ---------- */
+if (q.get("id") && q.get("clave")) store.set("cfg", { id: q.get("id").trim(), secret: q.get("clave").trim() });
+const cfg = store.get("cfg", null);
+const signedIn = () => !!store.get("tok", null);
+
+class Fail extends Error { constructor(msg, code) { super(msg); this.code = code; } }
+async function net(url, opt) {
+  let r;
+  try { r = await fetch(url, opt); } catch { throw new Fail("No hay conexión. Revisa el internet de tu celular.", "net"); }
+  let j = {};
+  try { j = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, j };
+}
+const post = (url, data) => net(url, { method: "POST", body: new URLSearchParams(data) });
+
+let refreshing = null;
+async function token(force) {
+  const t = store.get("tok", null);
+  if (!t) throw new Fail("Primero conecta tu cuenta.", "auth");
+  if (!force && t.exp > Date.now() + 60000) return t.access;
+  refreshing ??= (async () => {
+    const r = await post("https://oauth2.googleapis.com/token",
+      { client_id: cfg.id, client_secret: cfg.secret, refresh_token: t.refresh, grant_type: "refresh_token" });
+    if (!r.ok) {
+      if (r.j.error === "invalid_grant") { signOut(); throw new Fail("Tu sesión venció. Conecta tu cuenta otra vez.", "auth"); }
+      throw new Fail("Google no respondió. Intenta de nuevo.", "google");
+    }
+    store.set("tok", { ...t, access: r.j.access_token, exp: Date.now() + r.j.expires_in * 1000, refresh: r.j.refresh_token || t.refresh });
+    return r.j.access_token;
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+function signOut() { store.del("tok"); store.del("feed"); store.del("subs"); }
+
+async function api(path, params, retried) {
+  const r = await net(API + path + "?" + new URLSearchParams(params), { headers: { Authorization: "Bearer " + await token(retried) } });
+  if (r.ok) return r.j;
+  if (r.status === 401 && !retried) return api(path, params, true);
+  const why = r.j.error?.errors?.[0]?.reason || "";
+  if (/quota|rateLimit/i.test(why)) throw new Fail("Se acabó el límite diario gratuito de Google. Vuelve mañana.", "quota");
+  if (why === "accessNotConfigured") throw new Fail("Falta activar «YouTube Data API v3» en tu proyecto de Google.", "setup");
+  if (r.status === 404) throw new Fail("No se encontró este contenido.", "404");
+  throw new Fail("YouTube respondió con un error (" + r.status + ").", "yt");
+}
+
+/* ---------- Datos ---------- */
+const chunk = (a, n) => a.length ? [a.slice(0, n), ...chunk(a.slice(n), n)] : [];
+const pic = t => (t?.medium || t?.high || t?.default || {}).url || "";
+
+// Convierte ids en tarjetas y descarta lo que no se puede reproducir fuera de YouTube.
+async function details(ids) {
+  const res = await Promise.all(chunk([...new Set(ids)], 50).map(c =>
+    api("videos", { part: "snippet,contentDetails,status", id: c.join(","), maxResults: 50 })));
+  const by = new Map(res.flatMap(r => r.items || []).map(v => [v.id, v]));
+  return ids.map(i => by.get(i)).filter(Boolean).filter(playable).map(toCard);
+}
+const playable = v => v.status?.embeddable !== false && v.snippet.liveBroadcastContent !== "upcoming";
+const toCard = v => ({
+  id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, at: v.snippet.publishedAt,
+  img: pic(v.snippet.thumbnails), live: v.snippet.liveBroadcastContent === "live", secs: isoSecs(v.contentDetails?.duration)
+});
+
+async function subs() {
+  const c = store.get("subs", null);
+  if (c && Date.now() - c.at < 6 * 36e5) return c.v;
+  let out = [], page = "";
+  do {
+    const r = await api("subscriptions", { part: "snippet", mine: "true", maxResults: 50, order: "relevance", ...(page && { pageToken: page }) });
+    out.push(...(r.items || []).map(s => ({ id: s.snippet.resourceId.channelId, title: s.snippet.title, img: pic(s.snippet.thumbnails) })));
+    page = r.nextPageToken;
+  } while (page && out.length < 300);
+  store.set("subs", { at: Date.now(), v: out });
+  return out;
+}
+const uploads = ch => ch.replace(/^UC/, "UU"); // lista de videos subidos de un canal
+async function feed() {
+  const c = store.get("feed", null);
+  if (c && Date.now() - c.at < 15 * 6e4) return c.v;
+  const chans = (await subs()).slice(0, 40), found = [];
+  let failed = null, okCount = 0;
+  for (const group of chunk(chans, 8)) await Promise.all(group.map(async ch => {
+    try {
+      const r = await api("playlistItems", { part: "contentDetails", playlistId: uploads(ch.id), maxResults: 4 });
+      okCount++;
+      for (const i of r.items || []) found.push({ id: i.contentDetails.videoId, at: i.contentDetails.videoPublishedAt || "" });
+    } catch (e) { if (e.code !== "404") failed = e; }  // un canal sin videos responde 404
+  }));
+  if (failed && !okCount) throw failed;
+  found.sort((a, b) => b.at.localeCompare(a.at));
+  const v = await details(found.slice(0, 60).map(x => x.id));
+  store.set("feed", { at: Date.now(), v });
+  return v;
+}
+// Películas libres de la Fundación Blender, para probar sin cuenta.
+const DEMO = [["aqz-KE-bpKQ", "Big Buck Bunny"], ["eRsGyueVLvQ", "Sintel"], ["R6MlUcmOul8", "Tears of Steel"]]
+  .map(([id, title]) => ({ id, title, channel: "Video de prueba", img: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }));
+
+/* ---------- Pantallas y botón atrás ---------- */
+// Cada pantalla: {draw(view), leave?(), key?(k)}. El historial del navegador es la única fuente del "atrás".
+let stack = [];
+const top_ = () => stack[stack.length - 1];
+function show() {
+  const v = top_();
+  app.replaceChildren();
+  v.alive = {};               // identifica este dibujo; una respuesta tardía de otro se ignora
+  v.key = v.leave = null;
+  v.draw(v);
+}
+function leave() { const v = top_(); if (v) { v.leave?.(); v.alive = null; } }
+function open_(draw) { leave(); stack.push({ draw }); history.pushState({ d: stack.length - 1 }, ""); show(); }
+function root(draw) { leave(); stack = [{ draw }]; show(); }
+history.replaceState({ d: 0 }, "");
+addEventListener("popstate", e => {
+  const d = e.state?.d ?? 0;
+  if (d >= stack.length - 1) return;
+  leave(); stack.length = d + 1; show();
+});
+const back = () => { if (stack.length > 1) history.back(); };
+
+/* ---------- Movimiento ---------- */
+let last = null;
+function go(el) {
+  if (!el) return;
+  last = el;
+  el.focus({ preventScroll: true });
+  const win = el.closest(".win");
+  if (win) {
+    const tr = win.firstChild, y = el.offsetTop, H = win.clientHeight;
+    // Deja asomar la fila siguiente para que se note que hay más.
+    const max = Math.max(0, tr.scrollHeight - H);
+    let off = win._off || 0;
+    if (y - 40 < off) off = y - 40;
+    if (y + el.offsetHeight + 40 > off + H) off = y + el.offsetHeight + 40 - H;
+    win._off = off = Math.min(max, Math.max(0, off));
+    tr.style.transform = `translateY(${-off}px)`;
+    const v = top_(), items = [...tr.querySelectorAll(".f")];
+    v.at = items.indexOf(el);
+    if (v.more && v.at >= items.length - 4) v.more();
+  }
+}
+const barEls = () => [...app.querySelectorAll(".bar .f")];
+const listEls = () => [...app.querySelectorAll(".win .f")];
+function move(k) {
+  const el = document.activeElement, bar = barEls(), list = listEls(), i = bar.indexOf(el), j = list.indexOf(el);
+  const home = app.querySelector(".bar .sel") || bar[0];
+  if (i >= 0) {
+    if (k === "ArrowLeft") go(bar[i - 1]);
+    if (k === "ArrowRight") go(bar[i + 1]);
+    if (k === "ArrowDown") go(list[0]);
+  } else if (j >= 0) {
+    if (k === "ArrowUp") go(list[j - 1] || home);
+    if (k === "ArrowDown") go(list[j + 1]);
+    if (k === "ArrowLeft") go(home);          // atajo: volver arriba sin subir uno por uno
+  } else go(last?.isConnected ? last : list[0] || home);
+}
+addEventListener("keydown", e => {
+  if (document.body.classList.contains("setup")) return;
+  const k = e.key, typing = e.target.tagName === "INPUT";
+  if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || (k === "Backspace" && !typing)) {
+    if (stack.length > 1) { e.preventDefault(); if (!e.repeat) back(); }
+    return;                                    // en la primera pantalla, los lentes cierran la app
+  }
+  if (!/^Arrow|^Enter$/.test(k)) return;
+  if (typing && (k === "Enter" || (e.target.value && /Left|Right/.test(k)))) return; // Enter abre el teclado de los lentes
+  if (top_().key) { e.preventDefault(); top_().key(k, e.repeat); return; }
+  if (k === "Enter") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (document.activeElement?.matches(".f")) document.activeElement.click(); else move(k);
+    return;
+  }
+  e.preventDefault(); move(k);
+});
+// El reproductor de YouTube puede quedarse con el foco; sin esto las flechas dejarían de llegar.
+addEventListener("blur", () => setTimeout(() => {
+  if (document.activeElement?.tagName === "IFRAME" && last?.isConnected) { window.focus(); last.focus({ preventScroll: true }); }
+}, 50));
+
+/* ---------- Piezas ---------- */
+const TABS = [["Nuevo", home], ["Canales", channels], ["Buscar", search], ["Popular", popular], ["Ajustes", settings]];
+function frame(view, sel, title) {
+  const bar = h("nav", "bar");
+  if (title != null) bar.append(btn("back", back, "‹ " + title));
+  else TABS.forEach(([n, fn]) => bar.append(btn(n === sel ? "sel" : "", () => { root(fn); go(app.querySelector(".bar .sel")); }, n)));
+  const track = h("div", "track");
+  app.append(bar, h("div", "win", track));
+  go(bar.querySelector(".sel") || bar.firstChild);
+  return track;
+}
+const note = t => h("p", "note", t);
+function img(url) { const i = h("img"); i.alt = ""; i.loading = "lazy"; i.onerror = () => i.remove(); if (url) i.src = url; return i; }
+function videoCard(v, list) {
+  const p = store.get("pos", {})[v.id];
+  const th = h("div", "th", img(v.img), v.live ? h("span", "dur", "En vivo") : v.secs ? h("span", "dur", clock(v.secs)) : null);
+  if (p && v.secs) { const s = h("i", "seen"); s.style.width = Math.min(100, p.t / v.secs * 100) + "%"; th.append(s); }
+  return btn("card", () => play(list, list.indexOf(v)), th,
+    h("div", "tx", h("div", "t", v.title), h("div", "s", v.channel), v.at ? h("div", "s", ago(v.at)) : null));
+}
+// Carga datos en una pantalla; si falla, muestra el motivo y un botón que sirve.
+async function fill(view, track, load) {
+  const mine = view.alive, wait = note("Cargando…");
+  const before = document.activeElement, restore = view.at;
+  track.append(wait);
+  try {
+    await load(() => view.alive === mine);
+    if (view.alive !== mine) return;
+    wait.remove();
+    const els = listEls();
+    if (els.length && document.activeElement === before) go(els[Math.min(restore ?? 0, els.length - 1)]);
+  } catch (e) {
+    if (view.alive !== mine) return;
+    console.error(e);
+    wait.remove();
+    track.append(note(e.code ? e.message : "Algo falló al mostrar esto."), e.code === "auth"
+      ? btn("row", login, "Conectar mi cuenta") : btn("row", show, "Intentar de nuevo"));
+    if (document.activeElement === before) go(listEls().pop());
+  }
+}
+// Muestra videos y pide más páginas al llegar al final.
+function pager(view, track, list, getPage) {
+  let page = null, busy = false, done = false;
+  const next = async () => {
+    const r = await getPage(page);
+    page = r.next; done = !page;
+    const alive = view.alive;
+    r.items.forEach(v => { if (!list.some(x => x.id === v.id)) list.push(v), alive && track.append(videoCard(v, list)); });
+  };
+  view.more = async () => {
+    if (busy || done) return;
+    busy = true;
+    try { await next(); } catch { done = true; } finally { busy = false; }
+  };
+  busy = true;
+  return next().finally(() => { busy = false; });
+}
+function needAccount(track) {
+  track.append(note(cfg ? "Conecta tu cuenta para ver esto." : "Falta el acceso de Google. Abre esta misma página en tu celular y agrega ?configurar al final de la dirección."));
+  if (cfg) track.append(btn("row", login, "Conectar mi cuenta"));
+}
+
+/* ---------- Pantallas ---------- */
+function home(view) {
+  view.more = null;
+  const track = frame(view, "Nuevo");
+  if (!signedIn()) {
+    if (cfg) track.append(btn("row", login, "Conectar mi cuenta", h("span", "v", "›")));
+    track.append(note(cfg ? "O prueba los controles con estos videos:" : "Modo de prueba: practica los controles con estos videos."));
+    DEMO.forEach(v => track.append(videoCard(v, DEMO)));
+    go(listEls()[Math.min(view.at ?? 0, listEls().length - 1)]);
+    return;
+  }
+  fill(view, track, async ok => {
+    const v = await feed();
+    if (!ok()) return;
+    if (!v.length) track.append(note("No hay videos nuevos de tus suscripciones."));
+    v.forEach(x => track.append(videoCard(x, v)));
+  });
+}
+function channels(view) {
+  view.more = null;
+  const track = frame(view, "Canales");
+  if (!signedIn()) return needAccount(track);
+  fill(view, track, async ok => {
+    const list = [...await subs()].sort((a, b) => a.title.localeCompare(b.title, "es"));
+    if (!ok()) return;
+    if (!list.length) track.append(note("Esta cuenta no tiene suscripciones."));
+    list.forEach(c => track.append(btn("card", () => open_(v => channel(v, c)),
+      h("div", "th round", img(c.img)), h("div", "tx", h("div", "t", c.title)))));
+  });
+}
+function channel(view, c) {
+  const track = frame(view, null, c.title), list = [];
+  fill(view, track, async ok => {
+    try {
+      await pager(view, track, list, async page => {
+        const r = await api("playlistItems", { part: "contentDetails", playlistId: uploads(c.id), maxResults: 25, ...(page && { pageToken: page }) });
+        return { items: await details((r.items || []).map(i => i.contentDetails.videoId)), next: r.nextPageToken };
+      });
+    } catch (e) { if (e.code !== "404") throw e; }
+    if (ok() && !list.length) track.append(note("Este canal no tiene videos para mostrar."));
+  });
+}
+function popular(view) {
+  const track = frame(view, "Popular"), list = [];
+  if (!signedIn()) return needAccount(track);
+  fill(view, track, () => pager(view, track, list, async page => {
+    const reg = store.get("region", "");
+    const r = await api("videos", { part: "snippet,contentDetails,status", chart: "mostPopular", maxResults: 25, ...(reg && { regionCode: reg }), ...(page && { pageToken: page }) });
+    return { items: (r.items || []).filter(playable).map(toCard), next: r.nextPageToken };
+  }));
+}
+function search(view) {
+  view.more = null;
+  const track = frame(view, "Buscar");
+  if (!signedIn()) return needAccount(track);
+  const box = h("input", "f field");
+  box.type = "search"; box.placeholder = "Pellizca para escribir"; box.setAttribute("aria-label", "Buscar videos");
+  const run = t => {
+    t = t.trim();
+    if (!t) return go(box);
+    store.set("recent", [t, ...store.get("recent", []).filter(x => x !== t)].slice(0, 8));
+    open_(v => results(v, t));
+  };
+  // El teclado de los lentes avisa con "change" cuando terminas de escribir.
+  box.addEventListener("change", () => { if (box.value.trim() && box.isConnected && top_() === view) run(box.value); });
+  track.append(box);
+  const rec = store.get("recent", []);
+  track.append(note(rec.length ? "Búsquedas recientes" : "O elige un tema"));
+  (rec.length ? rec : ["Noticias", "Música", "Recetas", "Tecnología"]).forEach(t => track.append(btn("row", () => run(t), t)));
+  go(box);
+}
+function results(view, text) {
+  view.more = null;
+  const track = frame(view, null, text);
+  fill(view, track, async ok => {
+    // Google permite 100 búsquedas al día: al volver de un video se reutiliza la respuesta.
+    view.found ??= await details(((await api("search", { part: "id", type: "video", videoEmbeddable: "true", maxResults: 25, q: text })).items || []).map(i => i.id.videoId));
+    if (!ok()) return;
+    if (!view.found.length) track.append(note("No encontré videos para esta búsqueda."));
+    view.found.forEach(v => track.append(videoCard(v, view.found)));
+  });
+}
+const REGIONS = [["", "Sin elegir"], ["MX", "México"], ["ES", "España"], ["AR", "Argentina"], ["CO", "Colombia"], ["CL", "Chile"], ["PE", "Perú"], ["US", "Estados Unidos"]];
+function settings(view) {
+  view.more = null;
+  const track = frame(view, "Ajustes");
+  const row = (name, val, fn) => track.append(btn("row", () => { const i = listEls().indexOf(document.activeElement); fn(); if (top_() === view) { show(); go(listEls()[i]); } }, name, h("span", "v", val)));
+  const reg = REGIONS.findIndex(r => r[0] === store.get("region", ""));
+  row("Subtítulos", store.get("cc", false) ? "Sí" : "No", () => store.set("cc", !store.get("cc", false)));
+  row("País de Popular", REGIONS[reg][1], () => store.set("region", REGIONS[(reg + 1) % REGIONS.length][0]));
+  row("Buscar videos nuevos", "Actualizar", () => { store.del("feed"); store.del("subs"); root(home); });
+  if (signedIn()) row("Cuenta de Google", "Desconectar", () => {
+    const t = store.get("tok", null);
+    signOut();
+    post("https://oauth2.googleapis.com/revoke", { token: t.refresh }).catch(() => {});
+  });
+  else if (cfg) row("Cuenta de Google", "Conectar", login);
+  track.append(note("Los videos vienen de YouTube."));
+}
+
+function login() { open_(loginView); }
+function loginView(view) {
+  view.more = null;
+  const track = frame(view, null, "Conectar mi cuenta"), mine = view.alive;
+  fill(view, track, async ok => {
+    const r = await post("https://oauth2.googleapis.com/device/code", { client_id: cfg.id, scope: SCOPE });
+    if (!r.ok) throw new Fail(r.j.error === "invalid_client"
+      ? "Google no reconoce tu ID de cliente. Revisa que sea del tipo «TV y dispositivos de entrada limitada»."
+      : "Google no dio un código. Intenta en un momento.", "google");
+    if (!ok()) return;
+    const d = r.j, status = h("p", "big", "Esperando a que aceptes…");
+    track.append(h("p", "big", "En tu celular abre"), h("p", "big", h("b", "", (d.verification_url || d.verification_uri).replace(/^https?:\/\/(www\.)?/, ""))),
+      h("p", "big", "y escribe este código:"), h("div", "code", d.user_code), status);
+    let wait = (d.interval || 5) * 1000;
+    const end = Date.now() + d.expires_in * 1000;
+    const stop = msg => { status.textContent = msg; const b = btn("row", show, "Pedir otro código"); track.append(b); go(b); };
+    const poll = async () => {
+      if (view.alive !== mine) return;
+      if (Date.now() > end) return stop("El código venció.");
+      let p;
+      try {
+        p = await post("https://oauth2.googleapis.com/token", { client_id: cfg.id, client_secret: cfg.secret, device_code: d.device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code" });
+      } catch { return setTimeout(poll, wait); }
+      if (view.alive !== mine) return;
+      if (p.ok) {
+        store.set("tok", { access: p.j.access_token, refresh: p.j.refresh_token, exp: Date.now() + p.j.expires_in * 1000 });
+        stack[0].draw = home; stack[0].at = 0;
+        return history.go(1 - stack.length);
+      }
+      const err = p.j.error;
+      if (err === "slow_down") wait += 5000;
+      else if (err === "access_denied") return stop("No se aceptó el acceso.");
+      else if (err === "invalid_client") return stop("La clave de Google no es correcta. Vuelve a armar tu dirección en el celular.");
+      else if (err && err !== "authorization_pending") return stop("Google rechazó el código.");
+      setTimeout(poll, wait);
+    };
+    setTimeout(poll, wait);
+  });
+}
+
+/* ---------- Reproductor ---------- */
+let ytReady = null;
+function loadYT() {
+  return ytReady ??= new Promise((res, rej) => {
+    const fail = () => { ytReady = null; s.remove(); rej(new Fail("No pude abrir el reproductor de YouTube.", "net")); };
+    const s = h("script"), t = setTimeout(fail, 15000);
+    window.onYouTubeIframeAPIReady = () => { clearTimeout(t); res(); };
+    s.onerror = () => { clearTimeout(t); fail(); };
+    s.src = "https://www.youtube.com/iframe_api";
+    document.head.append(s);
+  });
+}
+function savePos(id, t, dur) {
+  const p = store.get("pos", {});
+  delete p[id];
+  if (t > 10 && !(dur && t > dur - 15)) p[id] = { t: Math.floor(t) };
+  const ks = Object.keys(p);
+  ks.slice(0, Math.max(0, ks.length - 300)).forEach(k => delete p[k]);
+  store.set("pos", p);
+}
+const play = (list, i) => open_(v => player(v, list, i));
+function player(view, list, i) {
+  view.more = null;
+  let v = list[view.i ?? i], yt = null, state = -1, target = null, seekT = 0, dimT = 0, rate = 1, ready = false;
+  const holder = h("div", "vid"), title = h("div", "pt"), cur = h("span", "", "0:00"), tot = h("span", "", "0:00"), fillBar = h("i");
+  const mid = h("b", "", "Cargando…"), noop = () => {};
+  const main = btn("main", noop, h("span", "", "‹ −10 s"), mid, h("span", "", "+10 s ›"));
+  const speed = h("span", "", "1x");
+  const acts = [btn("", noop, "Siguiente"), btn("", noop, "Velocidad ", speed), btn("", noop, "Salir")];
+  // Los controles van DEBAJO del video: las reglas de YouTube no permiten taparlo.
+  const low = h("div", "low", title, h("div", "pg", cur, h("div", "b", fillBar), tot), main, h("div", "acts", ...acts));
+  app.append(holder, low);
+  go(main);
+
+  const wake = () => {
+    low.classList.remove("dim"); clearTimeout(dimT);
+    if (state === 1) dimT = setTimeout(() => low.classList.add("dim"), 4000);
+  };
+  const paint = () => {
+    if (!ready) return;
+    const d = yt.getDuration() || 0, t = target ?? (yt.getCurrentTime() || 0);
+    cur.textContent = clock(t); tot.textContent = clock(d);
+    fillBar.style.width = (d ? Math.min(100, t / d * 100) : 0) + "%";
+  };
+  const remember = () => { if (ready && !v.live && state !== 0) savePos(v.id, target ?? yt.getCurrentTime(), yt.getDuration()); };
+  const says = t => { mid.textContent = t; };
+  const startAt = () => v.live ? 0 : (store.get("pos", {})[v.id]?.t || 0);
+  const label = () => { title.textContent = v.title; };
+  const next = () => {
+    const n = list.indexOf(v) + 1;
+    if (n >= list.length) return says("No hay más");
+    remember();
+    clearTimeout(seekT); target = null; state = -1;
+    v = list[n]; view.i = n; label(); says("Cargando…"); go(main);
+    if (ready) yt.loadVideoById({ videoId: v.id, startSeconds: startAt() });
+  };
+  // Varios deslizamientos seguidos se suman y se envían como un solo salto.
+  const skip = s => {
+    if (!ready || state === -1) return;
+    const d = yt.getDuration() || 0;
+    target = Math.max(0, (target ?? yt.getCurrentTime()) + s);
+    if (d) target = Math.min(target, Math.max(0, d - 2));
+    paint(); clearTimeout(seekT);
+    seekT = setTimeout(() => { yt.seekTo(target, true); seekT = setTimeout(() => { target = null; }, 700); }, 350);
+  };
+  const cycle = () => {
+    if (!ready) return;
+    const opts = [1, 1.25, 1.5, 2, 0.75];
+    rate = opts[(opts.indexOf(rate) + 1) % opts.length];
+    yt.setPlaybackRate(rate);
+    speed.textContent = rate + "x";
+  };
+  const press = () => {
+    const a = acts.indexOf(document.activeElement);
+    if (a === 0) return next();
+    if (a === 1) return cycle();
+    if (a === 2) return back();
+    if (!ready) return;
+    if (state === 1 || state === 3) yt.pauseVideo(); else yt.playVideo();
+  };
+  view.key = (k, repeat) => {
+    wake();
+    const a = acts.indexOf(document.activeElement);
+    if (k === "Enter") { if (!repeat) press(); }
+    else if (a < 0) {
+      if (k === "ArrowLeft") skip(-10);
+      if (k === "ArrowRight") skip(10);
+      if (k === "ArrowDown") go(acts[0]);
+      if (k === "ArrowUp") go(main);
+    } else {
+      if (k === "ArrowLeft") go(acts[a - 1]);
+      if (k === "ArrowRight") go(acts[a + 1]);
+      if (k === "ArrowUp") go(main);
+    }
+  };
+  acts.forEach(b => b.addEventListener("click", () => { go(b); press(); }));
+  main.addEventListener("click", press);
+
+  const mine = view.alive;
+  const timer = setInterval(paint, 500), saver = setInterval(remember, 5000);
+  view.leave = () => {
+    remember();
+    [timer, saver].forEach(clearInterval); clearTimeout(seekT); clearTimeout(dimT);
+    ready = false;
+    try { yt?.destroy(); } catch {}
+  };
+  label();
+  loadYT().then(() => {
+    if (view.alive !== mine) return;
+    const spot = h("div"); holder.append(spot);
+    yt = new YT.Player(spot, {
+      width: 600, height: 338, videoId: v.id,
+      playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, hl: "es", start: startAt(), origin: location.origin,
+        ...(store.get("cc", false) && { cc_load_policy: 1, cc_lang_pref: "es" }) },
+      events: {
+        onReady: () => {
+          if (view.alive !== mine) return;
+          ready = true;
+          yt.getIframe().tabIndex = -1;
+          if (list[view.i ?? i] !== v || yt.getVideoData?.().video_id !== v.id) yt.loadVideoById({ videoId: v.id, startSeconds: startAt() });
+          else yt.playVideo();
+          if (state === -1) says("Pellizca para ver");
+          go(document.activeElement?.closest(".low") ? document.activeElement : main);
+        },
+        onStateChange: e => {
+          if (view.alive !== mine) return;
+          state = e.data;
+          says({ 0: "Ver otra vez", 1: "Pausar", 2: "Seguir", 3: "Cargando…" }[state] || "Pellizca para ver");
+          if (state === 0) { savePos(v.id, 0); go(acts[0]); }
+          wake();
+        },
+        onError: e => {
+          if (view.alive !== mine) return;
+          state = -1;
+          says({ 100: "Video no disponible", 101: "Solo se ve en YouTube", 150: "Solo se ve en YouTube", 153: "Error 153 de YouTube" }[e.data] || "No se pudo reproducir");
+          wake(); go(acts[0]);
+        }
+      }
+    });
+  }).catch(e => { if (view.alive === mine) { says("Sin conexión con YouTube"); console.error(e); } });
+}
+
+/* ---------- Página para el celular: ?configurar ---------- */
+function setup() {
+  document.documentElement.classList.add("setup"); document.body.classList.add("setup");
+  const link = (t, u) => { const a = h("a", "", t); a.href = u; a.target = "_blank"; a.rel = "noopener"; return a; };
+  const li = (...k) => h("li", "", ...k), b = t => h("b", "", t);
+  const id = h("input"), sec = h("input"), err = h("p", "err"), out = h("div");
+  for (const x of [id, sec]) { x.type = "text"; x.autocapitalize = "off"; x.autocomplete = "off"; x.spellcheck = false; }
+  id.id = "cid"; sec.id = "csec";
+  const l1 = h("label", "", "ID de cliente"), l2 = h("label", "", "Secreto de cliente"); l1.htmlFor = "cid"; l2.htmlFor = "csec";
+  const make = h("button", "", "Crear mi dirección");
+  make.onclick = () => {
+    const a = id.value.trim(), c = sec.value.trim();
+    out.replaceChildren();
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(a)) { err.textContent = "El ID debe terminar en .apps.googleusercontent.com"; return; }
+    if (!c) { err.textContent = "Falta el secreto de cliente."; return; }
+    err.textContent = "";
+    const box = h("textarea"); box.readOnly = true;
+    box.value = location.origin + location.pathname + "?" + new URLSearchParams({ id: a, clave: c });
+    const copy = h("button", "", "Copiar dirección");
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(box.value); copy.textContent = "Copiada"; }
+      catch { box.select(); copy.textContent = "Mantén presionado el texto para copiarlo"; }
+    };
+    out.append(h("h2", "", "3. Agrégala a tus lentes"), box, copy,
+      h("p", "", "En la app Meta AI: Menú, Configuración del dispositivo, Apps, Administrar, y al final Agregar un acceso directo. Pega ahí la dirección."),
+      h("p", "", "No compartas esta dirección: lleva tus claves de Google."));
+    out.scrollIntoView({ behavior: "smooth" });
+  };
+  app.append(h("h1", "", "Conecta tu YouTube"), h("p", "", "Se hace una sola vez, desde tu celular. Es gratis."),
+    h("h2", "", "1. Crea tu acceso en Google"),
+    h("ol", "",
+      li("Crea un ", link("proyecto nuevo", "https://console.cloud.google.com/projectcreate"), " con el nombre «Mis videos»."),
+      li("Abre ", link("YouTube Data API v3", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"), " y toca ", b("Habilitar"), "."),
+      li("En ", link("Google Auth Platform", "https://console.cloud.google.com/auth/overview"), " toca ", b("Comenzar"), ". Pon el nombre, tu correo y elige público ", b("Externo"), "."),
+      li("En ", link("Público", "https://console.cloud.google.com/auth/audience"), " toca ", b("Publicar app"), ". Si la dejas en prueba, Google te pedirá conectarte cada 7 días."),
+      li("En ", link("Clientes", "https://console.cloud.google.com/auth/clients/create"), " crea uno del tipo ", b("TV y dispositivos de entrada limitada"), "."),
+      li("Copia el ID y el secreto que te muestra.")),
+    h("p", "", "Al conectar, Google avisará que la app no está verificada. Es normal, porque es tuya. El acceso es solo de lectura."),
+    h("h2", "", "2. Pega tus claves aquí"),
+    h("p", "", "Esta página no las envía a ningún lado; solo arma tu dirección."),
+    l1, id, l2, sec, make, err, out);
+}
+
+if (q.has("configurar")) setup(); else root(home);
+</script>
+</body>
+</html>
