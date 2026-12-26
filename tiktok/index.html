@@ -29,6 +29,8 @@ button,input,textarea{font:inherit;color:inherit;background:none;border:0;outlin
 .help p{margin-top:12px}
 .help b{display:block;color:var(--ink);font-weight:600}
 .dim .help{opacity:0}
+.diag{font-size:19px;color:var(--soft)}
+.diag:not(:empty) + .help{display:none}
 .home{padding:36px 28px}
 .home h1{font-size:36px;margin-bottom:14px}
 .home p{font-size:24px;color:var(--soft);margin-bottom:24px}
@@ -89,10 +91,11 @@ function player() {
   let i = Math.max(0, ids.indexOf(store.get("last", "")));
   let frame = null, ready = false, state = -1, blocked = false, tries = 0, failed = false, muted = false, silent = false;
   let t = 0, dur = 0, target = null, image = null, seekT = 0, dimT = 0, loadT = 0;
+  let plan = 0, t0 = 0, trail = [], unmutedAt = 0, slowT = 0;
   const holder = h("div", "vid"), count = h("div", "count"), fill = h("i");
-  const cur = h("span", ""), tot = h("span", "");
+  const cur = h("span", ""), tot = h("span", ""), diag = h("p", "diag");
   const main = btn("f main", press, "");
-  const side = h("div", "side", count, main, h("div", "b", fill), h("div", "time", cur, tot),
+  const side = h("div", "side", count, main, h("div", "b", fill), h("div", "time", cur, tot), diag,
     h("div", "help", h("p", "", h("b", "", "Desliza abajo o arriba"), "Cambiar de video"),
       h("p", "", h("b", "", "Desliza a los lados"), "Atrasar o adelantar 5 s"),
       h("p", "", h("b", "", "Pellizca"), "Pausar o seguir")));
@@ -110,23 +113,34 @@ function player() {
     cur.textContent = dur ? clock(at) : ""; tot.textContent = dur ? clock(dur) : "";
     fill.style.width = (dur ? Math.min(100, at / dur * 100) : 0) + "%";
   };
-  const fail = msg => { failed = true; state = -1; clearTimeout(loadT); says(msg); wake(); };
+  // Anota lo que responde TikTok; en los lentes no hay consola, así que se muestra en pantalla si algo falla.
+  const note = s => { trail.push(`${s} (${Math.round((Date.now() - t0) / 1000)} s)`); if (diag.textContent) explain(); };
+  const explain = () => { diag.textContent = `Detalle, intento ${plan + 1}: ${trail.slice(-5).join(", ")}. Chrome ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] || "?"}`; };
+  const wait = ms => { clearTimeout(loadT); loadT = setTimeout(() => { note("sin avance"); trouble("TikTok no responde. Pellizca para reintentar", 2); }, ms); };
+  // Intento 2: lo mismo, porque TikTok a veces falla al azar.
+  // Intento 3: la configuración que TikTok da para insertar videos (sin sonido).
+  const trouble = (msg, next = plan + 1) => { if (plan === 2) return fail(msg); plan = next; load(true); };
+  const fail = msg => { explain(); failed = true; state = -1; clearTimeout(loadT); says(msg); wake(); };
 
-  function load() {
-    clearTimeout(seekT); clearTimeout(loadT);
-    ready = blocked = failed = muted = silent = false; state = -1; t = dur = tries = 0; target = image = null;
+  function load(again) {
+    clearTimeout(seekT); clearTimeout(slowT);
+    if (!again) { plan = 0; trail = []; diag.textContent = ""; }
+    t0 = Date.now(); unmutedAt = 0; note("abre");
+    slowT = setTimeout(explain, 10000);
+    ready = blocked = failed = muted = false; silent = plan === 2; state = -1; t = dur = tries = 0; target = image = null;
     store.set("last", ids[i]);
     count.textContent = `${i + 1} de ${ids.length}`;
     says("Cargando…"); paint(); wake();
     // Un iframe nuevo por video: cambiar el src sumaría pasos al botón atrás.
     frame = h("iframe");
     frame.title = "Video de TikTok";
-    frame.allow = "autoplay; encrypted-media";
+    frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share";
     frame.tabIndex = -1;
-    frame.src = `${TT}/player/v1/${ids[i]}?` + new URLSearchParams({
+    frame.src = `${TT}/player/v1/${ids[i]}?` + new URLSearchParams(plan === 2 ? {
+      embed_from: "oembed", music_info: 1, description: 1, autoplay: 1, muted: 1 } : {
       autoplay: 1, loop: 1, controls: 0, description: 1, music_info: 1, rel: 0, native_context_menu: 0 });
     holder.replaceChildren(frame);
-    loadT = setTimeout(() => fail("TikTok no responde. Pellizca para reintentar"), 20000);
+    wait(25000);
     focus();
   }
   function change(d) {
@@ -134,20 +148,22 @@ function player() {
     i += d; load();
   }
   function label() {
+    count.textContent = `${i + 1} de ${ids.length}` + (silent ? " · mudo" : "");
     if (failed) return;
     says(!ready ? "Cargando…" : blocked ? "Pellizca para ver" : needsSound() && state === 1 ? "Pellizca para oír"
       : { 0: "Ver otra vez", 1: "Pausar", 2: "Seguir", 3: "Cargando…" }[state] || "Pellizca para ver");
   }
   // TikTok arranca sin sonido. El navegador solo deja activarlo después de un gesto.
   const needsSound = () => muted && !silent;
-  const sound = () => { if (ready && needsSound() && navigator.userActivation?.hasBeenActive !== false) send("unMute"); };
+  const sound = () => { if (ready && needsSound() && navigator.userActivation?.hasBeenActive !== false) unmute(); };
+  const unmute = () => { unmutedAt = Date.now(); send("unMute"); };
   function press() {
     if (failed) return load();
     if (!ready) return;
-    if (state === 1 && needsSound()) return send("unMute");
-    if (state === 1 || state === 3) return send("pause");
+    if (state === 1 && needsSound()) return unmute();
+    if (state === 1 || (state === 3 && t > 0)) { unmutedAt = 0; return send("pause"); }
     // Si el navegador vuelve a negarse con sonido, el segundo intento va en silencio.
-    if (blocked && tries++) { silent = true; send("mute"); } else if (needsSound()) send("unMute");
+    if (blocked && tries++) { silent = true; send("mute"); } else if (needsSound()) unmute();
     blocked = false;
     send("play");
   }
@@ -167,10 +183,24 @@ function player() {
     if (typeof m === "string") { try { m = JSON.parse(m); } catch { return; } }
     if (!m || typeof m !== "object") return;
     const v = m.value;
-    if (m.type === "onPlayerReady") { ready = true; clearTimeout(loadT); label(); }
+    if (m.type === "onPlayerReady") { note("listo"); ready = true; clearTimeout(loadT); label(); }
     else if (m.type === "onStateChange") {
-      state = v; ready = true; clearTimeout(loadT);
-      if (v === 1) { blocked = failed = false; tries = 0; }
+      if (v !== state) {
+        note("estado " + v);
+        // Sin este límite, un video que nunca llega dejaría "Cargando…" para siempre.
+        if (v === 3) wait(20000); else clearTimeout(loadT);
+      }
+      state = v; ready = true;
+      // Algunos navegadores pausan el video al darle sonido: se retoma, y si insiste, en silencio.
+      if (v === 2 && Date.now() - unmutedAt < 1500) {
+        const mine = frame;
+        send("play");
+        setTimeout(() => {
+          if (frame !== mine || !unmutedAt || state !== 2) return;
+          note("sonido bloqueado"); silent = true; unmutedAt = 0; send("mute"); send("play");
+        }, 900);
+      }
+      if (v === 1) { clearTimeout(slowT); diag.textContent = ""; blocked = failed = false; }
       label(); wake();
       if (v === 1) sound();
     }
@@ -179,8 +209,11 @@ function player() {
     else if (m.type === "onImageChange") image = +v || 0;
     else if (m.type === "onPlayerError") {
       const code = +v?.errorCode;
+      if (failed) return;
+      note("error " + code);
       if (code === 3002) { ready = blocked = true; state = -1; clearTimeout(loadT); label(); wake(); }
-      else fail(code === 1001 ? "Video no disponible" : "No se pudo ver. Pellizca para reintentar");
+      else if (code === 1001) fail("Video no disponible");
+      else trouble("No se pudo ver. Pellizca para reintentar");
     }
   });
   addEventListener("keydown", e => {
