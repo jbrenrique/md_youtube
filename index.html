@@ -39,8 +39,11 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0;text-
 .field{width:600px;height:92px;padding:0 20px;font-size:26px;border-color:var(--line)}
 .code{font-size:62px;font-weight:700;letter-spacing:3px;color:var(--on);text-align:center;padding:26px 0;white-space:nowrap}
 .big{padding:10px 24px;font-size:27px;text-align:center}
-.vid{width:600px;height:338px;background:#111}
-.vid iframe{width:600px;height:338px;border:0;display:block;pointer-events:none}
+.vid{position:relative;width:600px;height:338px;background:#111;outline:0}
+.vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.vid .wait{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;color:var(--soft)}
+.vid.full{height:600px;background:#000}
+.vid.full + .low{display:none}
 .low{position:absolute;top:342px;left:0;right:0;bottom:0;transition:opacity .4s}
 .low.dim{opacity:.35}
 .pt{height:32px;padding:0 12px;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -50,7 +53,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0;text-
 .main{display:flex;align-items:center;justify-content:space-between;width:600px;height:94px;padding:0 22px;border-color:var(--line);font-size:24px}
 .main b{font-size:28px}
 .acts{display:flex;gap:6px;margin-top:4px}
-.acts .f{flex:1;height:90px;text-align:center;font-size:22px;border-color:var(--line)}
+.acts .f{flex:1;padding:0 4px;line-height:1.15;height:90px;text-align:center;font-size:22px;border-color:var(--line)}
 .acts .f:focus,.main:focus,.field:focus{border-color:var(--on)}
 /* Página de configuración, para el celular */
 body.setup,html.setup{width:auto;height:auto;overflow:auto}
@@ -251,7 +254,7 @@ function show() {
   const v = top_();
   app.replaceChildren();
   v.alive = {};               // identifica este dibujo; una respuesta tardía de otro se ignora
-  v.key = v.leave = null;
+  v.key = v.leave = null; v.full = false;
   v.draw(v);
 }
 function leave() { const v = top_(); if (v) { v.leave?.(); v.alive = null; } }
@@ -259,7 +262,13 @@ function open_(draw) { leave(); stack.push({ draw }); history.pushState({ d: sta
 function root(draw) { leave(); stack = [{ draw }]; show(); }
 history.replaceState({ d: 0 }, "");
 addEventListener("popstate", e => {
-  const d = e.state?.d ?? 0;
+  const d = e.state?.d ?? 0, v = top_();
+  // Con el video en pantalla completa, "atrás" solo muestra los controles.
+  if (v?.full) {
+    if (d < stack.length - 1) history.pushState({ d: stack.length - 1 }, ""); // por si los lentes se saltan una entrada
+    v.showControls();
+    return;
+  }
   if (d >= stack.length - 1) return;
   leave(); stack.length = d + 1; show();
 });
@@ -561,15 +570,27 @@ const play = (list, i) => open_(v => player(v, list, i));
 function player(view, list, i) {
   view.more = null;
   let v = list[view.i ?? i], yt = null, state = -1, target = null, seekT = 0, dimT = 0, rate = 1, ready = false;
-  const holder = h("div", "vid"), title = h("div", "pt"), cur = h("span", "", "0:00"), tot = h("span", "", "0:00"), fillBar = h("i");
+  const holder = h("div", "vid", h("p", "wait", "Cargando…")), title = h("div", "pt"), cur = h("span", "", "0:00"), tot = h("span", "", "0:00"), fillBar = h("i");
   const mid = h("b", "", "Cargando…"), noop = () => {};
   const main = btn("main", noop, h("span", "", "‹ −10 s"), mid, h("span", "", "+10 s ›"));
   const speed = h("span", "", "1x");
-  const acts = [btn("", noop, "Siguiente"), btn("", noop, "Velocidad ", speed), btn("", noop, "Salir")];
+  const acts = [btn("", noop, "Pantalla completa"), btn("", noop, "Siguiente"), btn("", noop, "Velocidad ", speed), btn("", noop, "Salir")];
   // Los controles van DEBAJO del video: las reglas de YouTube no permiten taparlo.
   const low = h("div", "low", title, h("div", "pg", cur, h("div", "b", fillBar), tot), main, h("div", "acts", ...acts));
   app.append(holder, low);
-  go(main);
+  holder.tabIndex = -1;                        // recibe el foco en pantalla completa
+
+  // Pantalla completa: solo el video. Es una entrada más del historial, y el gesto de atrás la quita.
+  let after = main;
+  const goFull = () => {
+    if (view.full) return;
+    view.full = true; after = main;
+    history.pushState({ d: stack.length - 1, full: true }, "");
+    holder.classList.add("full"); go(holder);
+  };
+  view.showControls = () => { view.full = false; holder.classList.remove("full"); paint(); wake(); go(after); };
+  // Al terminar o fallar un video hacen falta los botones.
+  const needControls = el => { if (view.full) { after = el; history.back(); } else go(el); };
 
   const wake = () => {
     low.classList.remove("dim"); clearTimeout(dimT);
@@ -590,7 +611,7 @@ function player(view, list, i) {
     if (n >= list.length) return says("No hay más");
     remember();
     clearTimeout(seekT); target = null; state = -1;
-    v = list[n]; view.i = n; label(); says("Cargando…"); go(main);
+    v = list[n]; view.i = n; label(); says("Cargando…"); goFull();
     if (ready) yt.loadVideoById({ videoId: v.id, startSeconds: startAt() });
   };
   // Varios deslizamientos seguidos se suman y se envían como un solo salto.
@@ -611,9 +632,10 @@ function player(view, list, i) {
   };
   const press = () => {
     const a = acts.indexOf(document.activeElement);
-    if (a === 0) return next();
-    if (a === 1) return cycle();
-    if (a === 2) return back();
+    if (a === 0) return goFull();
+    if (a === 1) return next();
+    if (a === 2) return cycle();
+    if (a === 3) return back();
     if (!ready) return;
     if (state === 1 || state === 3) yt.pauseVideo(); else yt.playVideo();
   };
@@ -621,6 +643,11 @@ function player(view, list, i) {
     wake();
     const a = acts.indexOf(document.activeElement);
     if (k === "Enter") { if (!repeat) press(); }
+    else if (view.full) {
+      if (k === "ArrowLeft") skip(-10);
+      if (k === "ArrowRight") skip(10);
+      if (k === "ArrowDown" && !repeat) history.back();
+    }
     else if (a < 0) {
       if (k === "ArrowLeft") skip(-10);
       if (k === "ArrowRight") skip(10);
@@ -634,6 +661,7 @@ function player(view, list, i) {
   };
   acts.forEach(b => b.addEventListener("click", () => { go(b); press(); }));
   main.addEventListener("click", press);
+  holder.addEventListener("click", () => { if (view.full) press(); });
 
   const mine = view.alive;
   const timer = setInterval(paint, 500), saver = setInterval(remember, 5000);
@@ -644,6 +672,7 @@ function player(view, list, i) {
     try { yt?.destroy(); } catch {}
   };
   label();
+  goFull();
   loadYT().then(() => {
     if (view.alive !== mine) return;
     const spot = h("div"); holder.append(spot);
@@ -659,24 +688,24 @@ function player(view, list, i) {
           if (list[view.i ?? i] !== v || yt.getVideoData?.().video_id !== v.id) yt.loadVideoById({ videoId: v.id, startSeconds: startAt() });
           else yt.playVideo();
           if (state === -1) says("Pellizca para ver");
-          go(document.activeElement?.closest(".low") ? document.activeElement : main);
+          go(view.full ? holder : document.activeElement?.closest(".low") ? document.activeElement : main);
         },
         onStateChange: e => {
           if (view.alive !== mine) return;
           state = e.data;
           says({ 0: "Ver otra vez", 1: "Pausar", 2: "Seguir", 3: "Cargando…" }[state] || "Pellizca para ver");
-          if (state === 0) { savePos(v.id, 0); go(acts[0]); }
+          if (state === 0) { savePos(v.id, 0); needControls(acts[1]); }
           wake();
         },
         onError: e => {
           if (view.alive !== mine) return;
           state = -1;
           says({ 100: "Video no disponible", 101: "Solo se ve en YouTube", 150: "Solo se ve en YouTube", 153: "Error 153 de YouTube" }[e.data] || "No se pudo reproducir");
-          wake(); go(acts[0]);
+          wake(); needControls(acts[1]);
         }
       }
     });
-  }).catch(e => { if (view.alive === mine) { says("Sin conexión con YouTube"); console.error(e); } });
+  }).catch(e => { if (view.alive === mine) { says("Sin conexión con YouTube"); needControls(main); console.error(e); } });
 }
 
 /* ---------- Página para el celular: ?configurar ---------- */
