@@ -149,7 +149,7 @@ async function token(force) {
   })().finally(() => { refreshing = null; });
   return refreshing;
 }
-function signOut() { store.del("tok"); store.del("feed"); store.del("subs"); }
+function signOut() { store.del("tok"); store.del("feed"); store.del("subs"); store.del("fun"); }
 
 async function api(path, params, retried) {
   const r = await net(API + path + "?" + new URLSearchParams(params), { headers: { Authorization: "Bearer " + await token(retried) } });
@@ -208,6 +208,35 @@ async function feed() {
   found.sort((a, b) => b.at.localeCompare(a.at));
   const v = await details(found.slice(0, 60).map(x => x.id));
   store.set("feed", { at: Date.now(), v });
+  return v;
+}
+// Pestaña Risa: lo último de los canales de AuronPlay, alternado con videos cortos de humor en español.
+const AURON = ["UCFR2oaNj02WnXkOgLH0iqOA", "UCyQqzYXQBUWgBTn4pw_fFSQ"];
+async function laughs() {
+  const c = store.get("fun", null);
+  if (c && Date.now() - c.at < 15 * 6e4) return c.v;
+  // Google permite 100 búsquedas al día: la de humor se repite como máximo cada 6 horas.
+  const humor = async () => {
+    const f = store.get("humor", null), reg = store.get("region", "");
+    if (f && f.reg === reg && Date.now() - f.at < 6 * 36e5) return f.v;
+    const r = await api("search", { part: "id", type: "video", videoEmbeddable: "true", videoDuration: "short", maxResults: 50,
+      q: "humor|risa|comedia", order: "viewCount", relevanceLanguage: "es", safeSearch: "moderate",
+      publishedAfter: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 19) + "Z", ...(reg && { regionCode: reg }) });
+    const v = (r.items || []).map(i => i.id.videoId);
+    store.set("humor", { at: Date.now(), reg, v });
+    return v;
+  };
+  const latest = async id => (await api("playlistItems", { part: "contentDetails", playlistId: uploads(id), maxResults: 25 })).items || [];
+  const res = await Promise.allSettled([humor(), ...AURON.map(latest)]);
+  const bad = res.filter(x => x.status === "rejected");
+  if (bad.length === res.length) throw bad[0].reason;
+  const [fun, ...chans] = res.map(x => x.value || []);
+  const auron = chans.flat().map(i => ({ id: i.contentDetails.videoId, at: i.contentDetails.videoPublishedAt || "" }))
+    .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25).map(x => x.id);
+  const ids = [];
+  for (let n = 0; n < Math.max(auron.length, fun.length); n++) ids.push(auron[n], fun[n]);
+  const v = await details(ids.filter(Boolean));
+  if (!bad.length) store.set("fun", { at: Date.now(), v });
   return v;
 }
 // Películas libres de la Fundación Blender, para probar sin cuenta.
@@ -296,7 +325,7 @@ addEventListener("blur", () => setTimeout(() => {
 }, 50));
 
 /* ---------- Piezas ---------- */
-const TABS = [["Nuevo", home], ["Canales", channels], ["Buscar", search], ["Popular", popular], ["Ajustes", settings]];
+const TABS = [["Nuevo", home], ["Risa", laugh], ["Canales", channels], ["Buscar", search], ["Popular", popular], ["Ajustes", settings]];
 function frame(view, sel, title) {
   const bar = h("nav", "bar");
   if (title != null) bar.append(btn("back", back, "‹ " + title));
@@ -375,6 +404,17 @@ function home(view) {
     v.forEach(x => track.append(videoCard(x, v)));
   });
 }
+function laugh(view) {
+  view.more = null;
+  const track = frame(view, "Risa");
+  if (!signedIn()) return needAccount(track);
+  fill(view, track, async ok => {
+    const v = await laughs();
+    if (!ok()) return;
+    if (!v.length) track.append(note("No encontré videos de risa nuevos."));
+    v.forEach(x => track.append(videoCard(x, v)));
+  });
+}
 function channels(view) {
   view.more = null;
   const track = frame(view, "Canales");
@@ -446,8 +486,8 @@ function settings(view) {
   const row = (name, val, fn) => track.append(btn("row", () => { const i = listEls().indexOf(document.activeElement); fn(); if (top_() === view) { show(); go(listEls()[i]); } }, name, h("span", "v", val)));
   const reg = REGIONS.findIndex(r => r[0] === store.get("region", ""));
   row("Subtítulos", store.get("cc", false) ? "Sí" : "No", () => store.set("cc", !store.get("cc", false)));
-  row("País de Popular", REGIONS[reg][1], () => store.set("region", REGIONS[(reg + 1) % REGIONS.length][0]));
-  row("Buscar videos nuevos", "Actualizar", () => { store.del("feed"); store.del("subs"); root(home); });
+  row("País de Popular y Risa", REGIONS[reg][1], () => { store.set("region", REGIONS[(reg + 1) % REGIONS.length][0]); store.del("fun"); });
+  row("Buscar videos nuevos", "Actualizar", () => { store.del("feed"); store.del("subs"); store.del("fun"); store.del("humor"); root(home); });
   if (signedIn()) row("Cuenta de Google", "Desconectar", () => {
     const t = store.get("tok", null);
     signOut();
