@@ -45,7 +45,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0;text-
 .vid.full{height:600px;background:#000}
 .vid.full + .low{display:none}
 .low{position:absolute;top:342px;left:0;right:0;bottom:0;transition:opacity .4s}
-.low.dim{opacity:.35}
+.low.dim{opacity:.7}
 .pt{height:32px;padding:0 12px;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pg{display:flex;align-items:center;gap:12px;height:30px;padding:0 12px;font-size:19px;font-variant-numeric:tabular-nums}
 .pg .b{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
@@ -265,7 +265,8 @@ addEventListener("popstate", e => {
   const d = e.state?.d ?? 0, v = top_();
   // Con el video en pantalla completa, "atrás" solo muestra los controles.
   if (v?.full) {
-    if (d < stack.length - 1) history.pushState({ d: stack.length - 1 }, ""); // por si los lentes se saltan una entrada
+    // Por si los lentes se saltan una entrada.
+    if (d < stack.length - 1) try { history.pushState({ d: stack.length - 1 }, ""); } catch (e) { console.warn(e); }
     v.showControls();
     return;
   }
@@ -574,19 +575,20 @@ function player(view, list, i) {
   const mid = h("b", "", "Cargando…"), noop = () => {};
   const main = btn("main", noop, h("span", "", "‹ −10 s"), mid, h("span", "", "+10 s ›"));
   const speed = h("span", "", "1x");
-  const acts = [btn("", noop, "Pantalla completa"), btn("", noop, "Siguiente"), btn("", noop, "Velocidad ", speed), btn("", noop, "Salir")];
+  const acts = [btn("", noop, "↑ Pantalla completa"), btn("", noop, "Siguiente"), btn("", noop, "Velocidad ", speed), btn("", noop, "Salir")];
   // Los controles van DEBAJO del video: las reglas de YouTube no permiten taparlo.
   const low = h("div", "low", title, h("div", "pg", cur, h("div", "b", fillBar), tot), main, h("div", "acts", ...acts));
   app.append(holder, low);
   holder.tabIndex = -1;                        // recibe el foco en pantalla completa
 
   // Pantalla completa: solo el video. Es una entrada más del historial, y el gesto de atrás la quita.
-  let after = main;
+  let after = main, fullAt = 0;
   const goFull = () => {
     if (view.full) return;
-    view.full = true; after = main;
-    history.pushState({ d: stack.length - 1, full: true }, "");
+    view.full = true; after = main; fullAt = Date.now();
     holder.classList.add("full"); go(holder);
+    // Los lentes limitan el historial: si rechazan la entrada, la pantalla completa sigue y "atrás" también la quita.
+    try { history.pushState({ d: stack.length - 1, full: true }, ""); } catch (e) { console.warn(e); }
   };
   view.showControls = () => { view.full = false; holder.classList.remove("full"); paint(); wake(); go(after); };
   // Al terminar o fallar un video hacen falta los botones.
@@ -646,13 +648,14 @@ function player(view, list, i) {
     else if (view.full) {
       if (k === "ArrowLeft") skip(-10);
       if (k === "ArrowRight") skip(10);
-      if (k === "ArrowDown" && !repeat) history.back();
+      // Un deslizamiento que venía de los botones no debe quitar la pantalla completa recién abierta.
+      if (k === "ArrowDown" && !repeat && Date.now() - fullAt > 700) needControls(main);
     }
     else if (a < 0) {
       if (k === "ArrowLeft") skip(-10);
       if (k === "ArrowRight") skip(10);
       if (k === "ArrowDown") go(acts[0]);
-      if (k === "ArrowUp") go(main);
+      if (k === "ArrowUp" && !repeat) goFull();
     } else {
       if (k === "ArrowLeft") go(acts[a - 1]);
       if (k === "ArrowRight") go(acts[a + 1]);
