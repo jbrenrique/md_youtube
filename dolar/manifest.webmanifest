@@ -13,12 +13,6 @@
       "name": "Dólar a peso",
       "url": "tarjeta.html",
       "l2_url": "index.html"
-    },
-    {
-      "id": "prueba",
-      "name": "Prueba",
-      "url": "prueba.html",
-      "l2_url": "index.html"
     }
   ]
 }
