@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Tipo de cambio de dólar a peso mexicano para los Meta Ray-Ban Display.">
+<meta name="application-name" content="Dólar a peso">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Dólar a peso</title>
+<link rel="icon" type="image/png" sizes="96x96" href="icono.png">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a}
+*{box-sizing:border-box;margin:0;padding:0}
+/* 1rem = 10 px en la pantalla de 600x600; en otros tamaños todo crece o se encoge junto. */
+html{font-size:min(calc(100vw / 60),calc(100vh / 60))}
+body{height:100vh;overflow:hidden;background:#000;color:var(--ink);font:2.4rem/1.25 system-ui,Roboto,sans-serif;display:grid;place-items:center}
+button{font:inherit;color:inherit;background:none;border:0}
+#app{width:60rem;height:60rem;padding:2.4rem 2.8rem;display:flex;flex-direction:column}
+#from{font-size:3rem;color:var(--soft)}
+#value{font-size:11rem;font-weight:700;line-height:1.05;letter-spacing:-.02em;white-space:nowrap}
+#value.long{font-size:8rem;line-height:1.44}
+#to{font-size:3rem}
+#change{margin-top:1rem;font-size:2.4rem;color:var(--on);min-height:3rem}
+#chart{display:block;width:100%;height:14rem;margin-top:1rem}
+#chart text{fill:var(--soft);font-size:20px}
+#controls{display:flex;gap:1rem;margin-top:auto}
+#controls button{height:7.6rem;border:.3rem solid var(--line);border-radius:1.8rem;font-size:2.3rem;font-weight:600;white-space:nowrap}
+#less,#more{width:7.6rem}
+#swap{flex:1}
+#range{width:12.6rem}
+#controls button:focus-visible{border-color:var(--on);outline:0}
+#foot{margin-top:1.2rem;font-size:1.9rem;color:var(--soft);white-space:nowrap}
+#foot.old{color:var(--on)}
+/* Vista compacta para espacios pequeños, como un widget: solo el dato. */
+@media (max-height:320px){
+  html{font-size:min(calc(100vw / 36),calc(100vh / 27))}
+  #app{width:36rem;height:27rem;padding:1.6rem 2rem;justify-content:center}
+  #chart,#controls,#note{display:none}
+  #change{font-size:2.1rem}
+  #foot{font-size:1.7rem;margin-top:.4rem}
+}
+</style>
+</head>
+<body>
+<main id="app">
+  <p id="from">1 dólar son</p>
+  <p id="value">…</p>
+  <p id="to">pesos mexicanos</p>
+  <p id="change"></p>
+  <svg id="chart" viewBox="0 0 544 140" role="img"></svg>
+  <div id="controls">
+    <button id="less" type="button" aria-label="Menos cantidad">◀</button>
+    <button id="more" type="button" aria-label="Más cantidad">▶</button>
+    <button id="swap" type="button"></button>
+    <button id="range" type="button" aria-label="Cambiar periodo"></button>
+  </div>
+  <p id="foot"><span id="status"></span><span id="note">, no es precio de banco</span></p>
+</main>
+<script>
+"use strict";
+/* Pulsera: izquierda y derecha cambian la cantidad, Enter invierte las monedas
+   y arriba o abajo cambia el periodo de la gráfica. "Atrás" queda para los lentes. */
+const API = "https://api.frankfurter.dev/v2/rates";   // sin clave
+const EVERY = 30 * 60e3;                              // la fuente cambia pocas veces al día
+const AMOUNTS = {
+  USD: [1, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 10000],
+  MXN: [10, 20, 50, 100, 200, 500, 1000, 5000, 10000, 50000, 100000]
+};
+const RANGES = [
+  { days: 7, name: "Semana", text: "en una semana" },
+  { days: 30, name: "Mes", text: "en un mes" },
+  { days: 365, name: "Año", text: "en un año" }
+];
+const DAY = 864e5;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("dp." + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("dp." + k, JSON.stringify(v)); } catch {} }
+};
+const fmt = (n, digits) => n.toLocaleString("es-MX", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const day = d => new Date(d).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
+
+let rates = store.get("rates", []);   // [[fecha en ms, pesos por dólar], …] de la más vieja a la más nueva
+let from = "USD", step = 0, range = 1, failed = false, loading = false, lastTry = 0;
+
+function draw() {
+  $("range").textContent = "↕ " + RANGES[range].name;
+  $("swap").textContent = from === "USD" ? "De pesos a dólares" : "De dólares a pesos";
+  if (!rates.length) {
+    $("value").textContent = "…";
+    $("note").hidden = true;
+    $("status").textContent = failed ? "No se pudo consultar. Revisa tu internet." : "Buscando el tipo de cambio…";
+    return;
+  }
+  const [last, rate] = rates.at(-1);
+  const amount = AMOUNTS[from][step], usd = from === "USD";
+  const result = fmt(usd ? amount * rate : amount / rate, 2);
+  $("from").textContent = `${fmt(amount, 0)} ${usd ? (amount === 1 ? "dólar son" : "dólares son") : "pesos son"}`;
+  $("value").textContent = result;
+  $("value").className = result.length > 8 ? "long" : "";
+  $("to").textContent = usd ? "pesos mexicanos" : "dólares";
+
+  const { days, text } = RANGES[range];
+  const part = rates.filter(r => r[0] >= last - days * DAY);
+  const diff = Math.round((rate - part[0][1]) * 100) / 100;
+  $("change").textContent = diff === 0 ? `El dólar sigue igual ${text}`
+    : `${diff > 0 ? "▲ El dólar subió" : "▼ El dólar bajó"} ${fmt(Math.abs(diff), 2)} ${text}`;
+  chart(part);
+
+  const old = Date.now() - last > 4 * DAY;
+  $("foot").className = old || failed ? "old" : "";
+  $("status").textContent = `${failed ? "Sin conexión. " : ""}Referencia del ${day(last)}`;
+  $("note").hidden = false;
+}
+
+function chart(part) {
+  const W = 544, top = 28, bottom = 108, left = 6, right = W - 84;
+  const ys = part.map(r => r[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+  const t0 = part[0][0], span = part.at(-1)[0] - t0 || 1;
+  const x = t => left + (t - t0) / span * (right - left);
+  const y = v => hi === lo ? (top + bottom) / 2 : bottom - (v - lo) / (hi - lo) * (bottom - top);
+  const [t, v] = part.at(-1);
+  $("chart").setAttribute("aria-label", `Pesos por dólar: mínimo ${fmt(lo, 2)}, máximo ${fmt(hi, 2)}, último ${fmt(v, 2)}`);
+  $("chart").innerHTML =
+    `<line x1="${left}" x2="${right}" y1="${bottom + 6}" y2="${bottom + 6}" stroke="#3a3a38" stroke-width="2"/>` +
+    `<polyline fill="none" stroke="#ffd24a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${part.map(r => x(r[0]).toFixed(1) + "," + y(r[1]).toFixed(1)).join(" ")}"/>` +
+    `<circle cx="${x(t)}" cy="${y(v)}" r="6" fill="#ffd24a" stroke="#000" stroke-width="2"/>` +
+    `<text x="${right + 16}" y="${y(v) + 7}" style="fill:#f4f1e8;font-weight:600">${fmt(v, 2)}</text>` +
+    `<text x="${left}" y="16">Mín. ${fmt(lo, 2)} · Máx. ${fmt(hi, 2)}</text>` +
+    `<text x="${left}" y="136">${day(t0)}</text><text x="${right}" y="136" text-anchor="end">${day(t)}</text>`;
+}
+
+async function load() {
+  if (loading) return;
+  loading = true; lastTry = Date.now();
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15e3);
+  try {
+    const start = new Date(Date.now() - 366 * DAY).toISOString().slice(0, 10);
+    const r = await fetch(`${API}?from=${start}&base=usd&quotes=mxn`, { signal: stop.signal });
+    if (!r.ok) throw new Error(r.status);
+    const got = (await r.json()).filter(e => e.quote === "MXN" && e.rate > 0)
+      .map(e => [Date.parse(e.date), e.rate]).sort((a, b) => a[0] - b[0]);
+    if (!got.length) throw new Error("sin datos");
+    rates = got; failed = false;
+    store.set("rates", rates);
+  } catch { failed = true; }
+  clearTimeout(timer); loading = false;
+  draw();
+}
+const due = () => { if (!document.hidden && Date.now() - lastTry > (failed ? 60e3 : EVERY)) load(); };
+
+const move = d => { step = Math.min(AMOUNTS[from].length - 1, Math.max(0, step + d)); draw(); };
+const swap = () => { from = from === "USD" ? "MXN" : "USD"; step = from === "USD" ? 0 : 3; draw(); };
+const period = d => { range = (range + d + RANGES.length) % RANGES.length; draw(); };
+$("less").onclick = () => move(-1);
+$("more").onclick = () => move(1);
+$("swap").onclick = swap;
+$("range").onclick = () => period(1);
+addEventListener("keydown", e => {
+  // Con un botón enfocado, Enter lo oprime a él.
+  if (e.key === "Enter" && document.activeElement?.tagName === "BUTTON") return;
+  const act = { ArrowLeft: () => move(-1), ArrowRight: () => move(1), ArrowUp: () => period(1), ArrowDown: () => period(-1), Enter: () => e.repeat || swap() }[e.key];
+  if (act) { e.preventDefault(); act(); }
+});
+document.addEventListener("visibilitychange", due);
+addEventListener("online", load);
+setInterval(due, 60e3);
+draw();
+load();
+</script>
+</body>
+</html>
