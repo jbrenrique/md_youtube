@@ -13,6 +13,12 @@
       "name": "Dólar a peso",
       "url": "tarjeta.html",
       "l2_url": "index.html"
+    },
+    {
+      "id": "noticias",
+      "name": "Noticias",
+      "url": "noticias-tarjeta.html",
+      "l2_url": "noticias.html"
     }
   ]
 }
