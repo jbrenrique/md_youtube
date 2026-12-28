@@ -24,4 +24,4 @@ No guardes claves de Google en este repositorio: es público.
 - Los datos son de [Frankfurter](https://frankfurter.dev), que combina tasas de referencia de bancos centrales. No pide clave.
 - El widget se declara en `dolar/manifest.webmanifest` y su tarjeta es `dolar/tarjeta.html`. No la edites a mano: `.github/workflows/dolar.yml` la vuelve a escribir cada 3 horas con `dolar/widget.mjs`.
 - No cambies el `id` del widget ni la dirección de la app: los lentes los usan para reconocerla.
-- El widget «Prueba» (`dolar/prueba.html`) es temporal: copia el ejemplo de Meta para saber si los lentes no muestran ninguna tarjeta de este sitio o solo la del dólar.
+- En los lentes se instala desde Vercel: https://mdyoutube.vercel.app/dolar/index.html. Desde GitHub Pages el widget salía en la lista, pero no su tarjeta. Una posible causa es que YouTube y TikTok están en ese mismo sitio, así que no los instales desde Vercel.
