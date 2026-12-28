@@ -8,6 +8,7 @@
 <meta name="mrbd-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
 <title>Dólar a peso</title>
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="96x96" href="icono.png">
 <style>
 :root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a}
@@ -32,14 +33,6 @@ button{font:inherit;color:inherit;background:none;border:0}
 #controls button:focus-visible{border-color:var(--on);outline:0}
 #foot{margin-top:1.2rem;font-size:1.9rem;color:var(--soft);white-space:nowrap}
 #foot.old{color:var(--on)}
-/* Vista compacta para espacios pequeños, como un widget: solo el dato. */
-@media (max-height:320px){
-  html{font-size:min(calc(100vw / 36),calc(100vh / 27))}
-  #app{width:36rem;height:27rem;padding:1.6rem 2rem;justify-content:center}
-  #chart,#controls,#note{display:none}
-  #change{font-size:2.1rem}
-  #foot{font-size:1.7rem;margin-top:.4rem}
-}
 </style>
 </head>
 <body>

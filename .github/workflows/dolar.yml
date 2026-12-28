@@ -1,0 +1,37 @@
+name: Actualizar el widget de dólar a peso
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [dolar/widget.mjs, .github/workflows/dolar.yml]
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: dolar
+
+jobs:
+  widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - run: node dolar/widget.mjs
+      - name: Publicar si cambió
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- dolar/widget.html; then echo "Sin cambios"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Actualizar el tipo de cambio" -- dolar/widget.html
+          git pull --rebase origin main
+          git push origin HEAD:main
+          # Un commit hecho con este token no publica Pages por sí solo.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"

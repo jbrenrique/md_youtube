@@ -22,4 +22,5 @@ No guardes claves de Google en este repositorio: es público.
 
 - Izquierda y derecha cambian la cantidad, Enter invierte las monedas y arriba o abajo cambia el periodo de la gráfica.
 - Los datos son de [Frankfurter](https://frankfurter.dev), que combina tasas de referencia de bancos centrales. No pide clave.
-- En espacios de hasta 320 px de alto muestra solo el dato, pensando en un widget. Aún no está registrada como widget en los lentes: falta la documentación de Meta.
+- El widget se declara en `dolar/manifest.webmanifest` y su tarjeta es `dolar/widget.html`. No la edites a mano: `.github/workflows/dolar.yml` la vuelve a escribir cada 3 horas con `dolar/widget.mjs`.
+- No cambies el `id` del widget ni la dirección de la app: los lentes los usan para reconocerla.
