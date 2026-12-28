@@ -43,7 +43,7 @@ button{font:inherit;color:inherit;background:none;border:0}
 <script>
 "use strict";
 /* Pulsera: las flechas cambian de noticia y Enter abre la nota en el sitio del medio.
-   noticias.json lo escribe noticias.mjs, porque los medios no dejan leer sus RSS desde otra página. */
+   noticias.json lo arma api/noticias.mjs, porque los medios no dejan leer sus RSS desde otra página. */
 const EVERY = 15 * 60e3;
 const $ = id => document.getElementById(id);
 const save = (k, v) => { try { sessionStorage.setItem("no." + k, v); } catch {} };

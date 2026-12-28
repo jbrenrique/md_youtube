@@ -1,8 +1,5 @@
-/* Escribe noticias.json, que lee noticias.html, y noticias-tarjeta.html, la tarjeta de los
-   lentes. Ahí no corre JavaScript, así que los titulares van ya escritos.
-   Lo ejecuta .github/workflows/noticias.yml. */
-import { writeFile } from "node:fs/promises";
-
+/* Junta los titulares de los RSS y arma con ellos la tarjeta de los lentes. Ahí no corre
+   JavaScript, así que los titulares van ya escritos. Lo usan las funciones de api/, en Vercel. */
 // La tarjeta muestra la primera nota de los dos primeros medios que respondan.
 // "only" deja las secciones de noticias, sin deportes, espectáculos ni columnas.
 const FEEDS = [
@@ -50,6 +47,7 @@ export function card(news) {
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const when = t => new Date(t).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" });
   const rows = news.slice(0, 2).map(n => `  <div><span style="font-size:22px">${esc(cut(n.title, 70))}</span><span class="ts" style="font-size:22px">${n.source} · ${when(n.time)}</span></div>`);
+  if (!rows.length) rows.push('  <span style="font-size:22px">No se pudieron cargar</span>');
   const html = `<div class="row" style="margin-bottom:8px"><div><svg class="icon" data-icon="newspaper_stacked_filled_24" width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" fill="#FFFFFF" /><line x1="6" y1="8" x2="18" y2="8" stroke="#000000" stroke-width="2" /><line x1="6" y1="12" x2="18" y2="12" stroke="#000000" stroke-width="2" /><line x1="6" y1="16" x2="13" y2="16" stroke="#000000" stroke-width="2" /></svg></div><span class="tp">Noticias</span></div>
 <div class="col">
 ${rows.join("\n")}
@@ -58,20 +56,23 @@ ${rows.join("\n")}
   return html.replace(/[^\x00-\x7f]/gu, c => `&#${c.codePointAt(0)};`);
 }
 
-async function main() {
+export async function latest() {
   const lists = await Promise.all(FEEDS.map(async f => {
     try {
-      const r = await fetch(f.url, { signal: AbortSignal.timeout(30e3) });
+      // Los lentes esperan la respuesta: un medio lento se queda fuera de esta vuelta.
+      const r = await fetch(f.url, { signal: AbortSignal.timeout(6e3) });
       if (!r.ok) throw new Error(`respondió ${r.status}`);
-      const list = parse(await r.text(), f);
-      console.log(`${f.name}: ${list.length} notas`);
-      return list;
-    } catch (e) { console.log(`::warning::${f.name}: ${e.message}`); return []; }
+      return parse(await r.text(), f);
+    } catch (e) { console.warn(`${f.name}: ${e.message}`); return []; }
   }));
-  const news = mix(lists);
-  // Si ninguno responde, se quedan publicados los titulares anteriores, que llevan su fecha.
-  if (!news.length) throw new Error("Ningún medio mandó notas");
-  await writeFile(new URL("noticias.json", import.meta.url), JSON.stringify(news, null, 1) + "\n");
-  await writeFile(new URL("noticias-tarjeta.html", import.meta.url), card(news));
+  return mix(lists);
 }
-if (import.meta.main ?? process.argv[1]?.endsWith("noticias.mjs")) await main();
+
+// Vercel guarda la respuesta 10 minutos. Si después fallan todos los medios, sigue
+// dando la última buena hasta por un día, en lugar del error.
+export function reply(ok, body, type) {
+  return new Response(body, {
+    status: ok ? 200 : 503,
+    headers: { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": ok ? "s-maxage=600, stale-if-error=86400" : "no-store" }
+  });
+}
