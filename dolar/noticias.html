@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Titulares de México para los Meta Ray-Ban Display.">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Noticias</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="96x96" href="icono.png">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a}
+*{box-sizing:border-box;margin:0;padding:0}
+/* 1rem = 10 px en la pantalla de 600x600, igual que en la app del dólar. */
+html{font-size:min(calc(100vw / 60),calc(100vh / 60))}
+body{height:100vh;overflow:hidden;background:#000;color:var(--ink);font:2.4rem/1.3 system-ui,Roboto,sans-serif;display:grid;place-items:center}
+button{font:inherit;color:inherit;background:none;border:0}
+#app{width:60rem;height:60rem;padding:2.4rem 2.8rem;display:flex;flex-direction:column}
+#top{display:flex;justify-content:space-between;gap:2rem;color:var(--soft);white-space:nowrap}
+#source{color:var(--on);font-weight:600}
+#title{margin-top:1.6rem;font-size:3.6rem;line-height:1.2;font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+#text{margin-top:1.6rem;color:var(--soft);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+#controls{display:flex;gap:1rem;margin-top:auto;padding-top:1.6rem}
+#controls button{flex:none;height:7.6rem;border:.3rem solid var(--line);border-radius:1.8rem;font-weight:600}
+#prev,#next{width:7.6rem}
+#controls #open{flex:1}
+#controls button:focus-visible{border-color:var(--on);outline:0}
+#controls button:disabled{opacity:.35}
+</style>
+</head>
+<body>
+<main id="app">
+  <p id="top"><span id="source">Noticias</span><span id="when"></span></p>
+  <h1 id="title">Buscando las noticias…</h1>
+  <p id="text"></p>
+  <div id="controls">
+    <button id="prev" type="button" aria-label="Noticia anterior" disabled>◀</button>
+    <button id="next" type="button" aria-label="Noticia siguiente" disabled>▶</button>
+    <button id="open" type="button" disabled>Abrir la nota</button>
+  </div>
+</main>
+<script>
+"use strict";
+/* Pulsera: las flechas cambian de noticia y Enter abre la nota en el sitio del medio.
+   noticias.json lo escribe noticias.mjs, porque los medios no dejan leer sus RSS desde otra página. */
+const EVERY = 15 * 60e3;
+const $ = id => document.getElementById(id);
+const save = (k, v) => { try { sessionStorage.setItem("no." + k, v); } catch {} };
+const saved = k => { try { return sessionStorage.getItem("no." + k); } catch { return null; } };
+let news = [], at = 0, failed = false, loading = false, lastTry = 0;
+
+function draw() {
+  const n = news[at];
+  $("prev").disabled = !n || at === 0;
+  $("next").disabled = !n || at === news.length - 1;
+  $("open").disabled = !n;
+  if (!n) {
+    if (failed) $("title").textContent = "No se pudieron cargar las noticias. Revisa tu internet.";
+    return;
+  }
+  $("source").textContent = n.source;
+  $("when").textContent = `${new Date(n.time).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: false })} · ${at + 1} de ${news.length}`;
+  $("title").textContent = n.title;
+  $("text").textContent = n.text;
+}
+
+async function load() {
+  if (loading) return;
+  loading = true; lastTry = Date.now();
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15e3);
+  try {
+    const r = await fetch("noticias.json", { cache: "no-cache", signal: stop.signal });
+    if (!r.ok) throw new Error(r.status);
+    const got = await r.json();
+    if (!got.length) throw new Error("sin notas");
+    // Al actualizar, o al volver de una nota, sigue en la que estaba.
+    const link = news[at]?.link ?? saved("link");
+    news = got; failed = false;
+    at = Math.max(0, news.findIndex(n => n.link === link));
+  } catch { failed = true; }
+  clearTimeout(timer); loading = false;
+  draw();
+}
+const due = () => { if (!document.hidden && Date.now() - lastTry > (failed ? 60e3 : EVERY)) load(); };
+const move = d => { if (news.length) { at = Math.min(news.length - 1, Math.max(0, at + d)); save("link", news[at].link); draw(); } };
+const open = () => { if (news[at]) { save("link", news[at].link); location.href = news[at].link; } };
+$("prev").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+$("open").onclick = open;
+addEventListener("keydown", e => {
+  if (e.key === "Enter" && document.activeElement?.tagName === "BUTTON") return;
+  const act = { ArrowLeft: () => move(-1), ArrowRight: () => move(1), ArrowUp: () => move(-1), ArrowDown: () => move(1), Enter: () => e.repeat || open() }[e.key];
+  if (act) { e.preventDefault(); act(); }
+});
+document.addEventListener("visibilitychange", due);
+addEventListener("online", load);
+setInterval(due, 60e3);
+load();
+</script>
+</body>
+</html>

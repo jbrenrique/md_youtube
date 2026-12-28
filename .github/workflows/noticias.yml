@@ -1,0 +1,33 @@
+name: Actualizar el widget de noticias
+
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [dolar/noticias.mjs, .github/workflows/noticias.yml]
+
+permissions:
+  contents: write
+
+concurrency: noticias
+
+jobs:
+  widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - run: node dolar/noticias.mjs
+      - name: Publicar si cambió
+        run: |
+          git add dolar/noticias.json dolar/noticias-tarjeta.html
+          if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Actualizar las noticias"
+          git pull --rebase origin main
+          git push origin HEAD:main

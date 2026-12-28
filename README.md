@@ -25,3 +25,11 @@ No guardes claves de Google en este repositorio: es público.
 - El widget se declara en `dolar/manifest.webmanifest` y su tarjeta es `dolar/tarjeta.html`. No la edites a mano: `.github/workflows/dolar.yml` la vuelve a escribir cada 3 horas con `dolar/widget.mjs`.
 - No cambies el `id` del widget ni la dirección de la app: los lentes los usan para reconocerla.
 - En los lentes se instala desde Vercel: https://mdyoutube.vercel.app/dolar/index.html. Desde GitHub Pages el widget salía en la lista, pero no su tarjeta. Una posible causa es que YouTube y TikTok están en ese mismo sitio, así que no los instales desde Vercel.
+
+### Noticias
+
+La misma app trae un segundo widget, «Noticias», para no instalar otra desde el mismo sitio.
+
+- `dolar/noticias.html` muestra un titular a la vez: las flechas cambian de noticia y Enter abre la nota en el sitio del medio.
+- `.github/workflows/noticias.yml` lee cada hora los RSS de los medios con `dolar/noticias.mjs` y escribe `noticias.json` y `noticias-tarjeta.html`. No los edites a mano.
+- Los medios están en la lista `FEEDS` de `dolar/noticias.mjs`. Si uno falla, se usan los demás.
