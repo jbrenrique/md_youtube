@@ -15,3 +15,12 @@ No guardes claves de Google en este repositorio: es público.
 
 - La lista va en la dirección (`tiktok/?v=id.id.id`) y se arma en el celular con `tiktok/?agregar`.
 - Abajo o arriba cambia de video, a los lados atrasa o adelanta, y Enter pausa.
+
+## Dólar a peso
+
+`dolar/index.html` es una app aparte que muestra el tipo de cambio de dólar a peso mexicano.
+
+- Izquierda y derecha cambian la cantidad, Enter invierte las monedas y arriba o abajo cambia el periodo de la gráfica.
+- Los datos son de [Frankfurter](https://frankfurter.dev), que combina tasas de referencia de bancos centrales. No pide clave.
+- El widget se declara en `dolar/manifest.webmanifest` y su tarjeta es `dolar/widget.html`. No la edites a mano: `.github/workflows/dolar.yml` la vuelve a escribir cada 3 horas con `dolar/widget.mjs`.
+- No cambies el `id` del widget ni la dirección de la app: los lentes los usan para reconocerla.
