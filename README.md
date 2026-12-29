@@ -43,3 +43,5 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 - Usa dos variables de entorno de Vercel: `ANTHROPIC_API_KEY` (la clave de la API de Claude, que se cobra por uso) y `CODIGO_ACCESO` (16 caracteres o más, para que nadie más gaste tu saldo). No las guardes en este repositorio: es público.
 - Abre el sitio en el celular con `?configurar`: genera el código, comprueba que todo esté listo y agrega la app a los lentes.
 - La app no usa el micrófono directamente. El cuadro de texto abre el dictado de los lentes, y Claude recibe la instrucción de interpretar las palabras mal reconocidas.
+- Claude busca en internet solo cuando hace falta (hasta 2 búsquedas por pregunta, que se cobran aparte). Para el clima usa la ciudad aproximada que Vercel calcula con la conexión.
+- «Escuchar» prueba varias voces en español. Si ninguna suena, muestra el motivo en la pantalla.
