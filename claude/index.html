@@ -24,6 +24,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
 .turn{padding:14px 0}
 .turn .you{font-size:22px;color:var(--soft);margin-bottom:10px}
 .turn .it{white-space:pre-wrap;overflow-wrap:anywhere}
+.turn .src{margin-top:10px;font-size:20px;color:var(--soft)}
 .turn .bad{color:#ff9d8a}
 .empty{padding-top:120px;text-align:center}
 .empty h1{font-size:38px;margin-bottom:14px}
@@ -55,6 +56,7 @@ html.setup,.setup body{width:auto;height:auto;overflow:auto}
    con "change" al terminar. El acceso llega en la dirección (?acceso=), que se
    arma en ?configurar desde el celular. */
 const API = "api/hablar";
+const LANGS = ["es-MX", "es-US", "es-ES", "es"];   // no todos los lentes traen las mismas voces
 const KEEP = 20;   // mensajes anteriores que se mandan como contexto
 const MAX_CHARS = 16000;   // el servidor acepta 20000 con la pregunta nueva
 const app = document.getElementById("app");
@@ -81,7 +83,7 @@ const auth = code => ({ Authorization: `Bearer ${code}` });
 function chat() {
   const code = q.get("acceso") || store.get("codigo") || "";
   if (q.get("acceso")) store.set("codigo", code);
-  let history = [], busy = null, last = "";
+  let history = [], busy = null, last = "", talk = 0, talking = false;
   const voice = window.speechSynthesis;
 
   const pane = h("section", "talk f");
@@ -95,7 +97,10 @@ function chat() {
   app.append(pane, ask, row);
 
   const focus = e => e.focus({ preventScroll: true });
-  const quiet = () => { voice?.cancel(); hear.textContent = "Escuchar"; };
+  const quiet = () => {
+    talk++; talking = false; voice?.cancel();
+    hear.textContent = "Escuchar"; pane.querySelector(".tts")?.remove();
+  };
   const paint = () => {
     ask.placeholder = busy ? "Pensando…" : history.length ? "Pellizca para seguir" : "Pellizca y habla";
     row.hidden = !pane.querySelector(".turn");
@@ -111,13 +116,46 @@ function chat() {
     paint(); focus(ask);
   }
 
-  function speak() {
-    if (voice.speaking) return quiet();
-    const u = new SpeechSynthesisUtterance(last);
-    u.lang = "es-MX";
-    u.onend = u.onerror = () => { hear.textContent = "Escuchar"; };
-    hear.textContent = "Callar";
-    voice.speak(u);
+  // Lee una frase. Devuelve "" si se oyó, o el motivo si no.
+  function say(text, lang) {
+    return new Promise(done => {
+      const u = new SpeechSynthesisUtterance(text);
+      let began = 0;
+      const wait = setTimeout(() => done("no empezó"), 5000);
+      const end = r => { clearTimeout(wait); done(r); };
+      u.lang = lang;
+      u.onstart = () => { began = Date.now(); clearTimeout(wait); };
+      u.onend = () => end(began && Date.now() - began > 250 ? "" : "terminó sin sonar");
+      u.onerror = e => end(e.error || "error");
+      voice.speak(u);
+    });
+  }
+  async function speak() {
+    if (talking) return quiet();
+    quiet();
+    const mine = talk, parts = last.match(/[^.!?]+(?:[.!?]+(?!\s)[^.!?]+)*[.!?]*\s*/g) || [last], why = [];
+    talking = true; hear.textContent = "Callar";
+    let lang = store.get("voz");
+    for (const part of parts.map(p => p.trim()).filter(Boolean)) {
+      const known = LANGS.includes(lang);
+      let ok = false;
+      for (const l of known ? [lang, ...LANGS.filter(x => x !== lang)] : LANGS) {
+        const fault = await say(part, l);
+        if (mine !== talk) return;
+        if (!fault) { ok = true; lang = l; store.set("voz", l); break; }
+        why.push(`${l}: ${fault}`);
+        voice.cancel();
+      }
+      if (!ok) {
+        quiet();
+        // En los lentes no hay consola: la falla se muestra para poder corregirla.
+        const p = h("p", "bad tts", `No pude leerlo en voz alta (${why.slice(-LANGS.length).join(", ")}).`);
+        pane.querySelector(".turn:last-child")?.append(p);
+        p.scrollIntoView({ block: "nearest" });
+        return;
+      }
+    }
+    quiet();
   }
 
   async function send(text) {
@@ -135,7 +173,7 @@ function chat() {
     focus(ask);
 
     const messages = [...history, { role: "user", content: text }];
-    let answer = "", end = "", error = "";
+    let answer = "", end = "", error = "", sources = [];
     try {
       const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
       if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
@@ -147,6 +185,8 @@ function chat() {
         rest = lines.pop();
         for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
           if (o.t) { answer += o.t; it.textContent = answer; }
+          if (o.paso) { answer = ""; it.textContent = "Buscando en internet…"; }
+          if (o.fuentes) sources = o.fuentes;
           if (o.fin) end = o.fin;
           if (o.error) error = o.error;
         }
@@ -159,6 +199,7 @@ function chat() {
     busy = null;
     answer = answer.trim();
     it.textContent = answer + (end === "max_tokens" ? "…" : "");
+    if (sources.length && answer) turn.append(h("p", "src", `Fuentes: ${sources.join(", ")}`));
     if (error) turn.append(h("p", "bad", error));
     last = answer;
     // Solo se recuerda lo que Claude terminó de contestar.
