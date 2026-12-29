@@ -45,3 +45,4 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 - La app no usa el micrófono directamente. El cuadro de texto abre el dictado de los lentes, y Claude recibe la instrucción de interpretar las palabras mal reconocidas.
 - Claude busca en internet solo cuando hace falta (hasta 2 búsquedas por pregunta, que se cobran aparte). Para el clima usa la ciudad aproximada que Vercel calcula con la conexión.
 - «Escuchar» usa `claude/api/voz.mjs`, una voz en español que corre en la misma función de Vercel, porque los lentes solo traen voz en inglés. No cobra por uso. La voz (79 MB) no está en el repositorio: `claude/lib/descargar-voz.mjs` la baja en cada publicación.
+- El historial guarda las últimas 100 preguntas con su respuesta solo en los lentes (`localStorage`). Al abrir una, se puede seguir esa conversación.

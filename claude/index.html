@@ -33,6 +33,13 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
 .ask::placeholder{color:var(--ink);opacity:1}
 .row{display:flex;gap:12px}
 .row button{flex:1;height:72px;font-size:24px}
+.past{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px}
+.past h1{font-size:30px;padding:4px 12px 0}
+.past .list{position:relative;flex:1;min-height:0;overflow:hidden}
+.past .list button{display:block;width:100%;padding:14px 20px;margin-bottom:12px;text-align:left}
+.past .list span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.past .list .when{font-size:20px;color:var(--soft)}
+.past .list .wipe{text-align:center;font-size:24px}
 [hidden]{display:none!important}
 /* Página para el celular */
 html.setup,.setup body{width:auto;height:auto;overflow:auto}
@@ -56,6 +63,7 @@ html.setup,.setup body{width:auto;height:auto;overflow:auto}
    con "change" al terminar. El acceso llega en la dirección (?acceso=), que se
    arma en ?configurar desde el celular. */
 const API = "api/hablar";
+const SAVED = 100;   // preguntas que se guardan en los lentes
 const KEEP = 20;   // mensajes anteriores que se mandan como contexto
 const MAX_CHARS = 16000;   // el servidor acepta 20000 con la pregunta nueva
 const app = document.getElementById("app");
@@ -82,7 +90,10 @@ const auth = code => ({ Authorization: `Bearer ${code}` });
 function chat() {
   const code = q.get("acceso") || store.get("codigo") || "";
   if (q.get("acceso")) store.set("codigo", code);
-  let history = [], busy = null, last = "", talking = null;
+  let busy = null, last = "", lastTurn = null, talking = null;
+  // Cada conversación: { id, turns: [{ q, a, src, at }] }. Solo se guardan en estos lentes.
+  let saved = [], conv = { id: 0, turns: [] };
+  try { saved = JSON.parse(store.get("charlas")) || []; } catch {}
   const audio = new Audio();
 
   const pane = h("section", "talk f");
@@ -91,9 +102,10 @@ function chat() {
   const ask = h("input", "f ask");
   ask.type = "text"; ask.autocomplete = "off"; ask.maxLength = 2000;
   ask.setAttribute("aria-label", "Tu pregunta");
-  const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva");
-  const row = h("div", "row", hear, fresh);
-  app.append(pane, ask, row);
+  const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva"), old = btn("f", openPast, "Historial");
+  const row = h("div", "row", hear, fresh, old), past = h("section", "past");
+  past.hidden = true;
+  app.append(pane, ask, row, past);
 
   const focus = e => e.focus({ preventScroll: true });
   const quiet = () => {
@@ -101,15 +113,17 @@ function chat() {
     hear.textContent = "Escuchar"; pane.querySelector(".tts")?.remove();
   };
   const paint = () => {
-    ask.placeholder = busy ? "Pensando…" : history.length ? "Pellizca para seguir" : "Pellizca y habla";
-    row.hidden = !pane.querySelector(".turn");
+    ask.placeholder = busy ? "Pensando…" : conv.turns.length ? "Pellizca para seguir" : "Pellizca y habla";
+    fresh.hidden = !pane.querySelector(".turn");
+    old.hidden = !saved.length || Boolean(busy);
+    row.hidden = fresh.hidden && old.hidden;
     hear.hidden = !last || Boolean(busy);
     fresh.textContent = busy ? "Detener" : "Nueva";
   };
 
   function reset() {
     if (busy) return busy.abort();
-    quiet(); history = []; last = "";
+    quiet(); conv = { id: Date.now(), turns: [] }; last = "";
     pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Claude"),
       h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
     paint(); focus(ask);
@@ -152,9 +166,66 @@ function chat() {
       quiet();
       // En los lentes no hay consola: la falla se muestra para poder corregirla.
       const p = h("p", "bad tts", `No pude leerlo en voz alta: ${e.message}`);
-      pane.querySelector(".turn:last-child")?.append(p);
+      lastTurn?.append(p);
       p.scrollIntoView({ block: "nearest" });
     }
+  }
+
+  /* Historial: una lista de preguntas; al elegir una se abre su conversación. */
+  function save(turn) {
+    conv.turns.push(turn);
+    saved = [conv, ...saved.filter(c => c.id !== conv.id)];
+    for (let n = saved.reduce((k, c) => k + c.turns.length, 0); n > SAVED && saved.length > 1;) n -= saved.pop().turns.length;
+    store.set("charlas", JSON.stringify(saved));
+  }
+  // El contexto que recibe Claude: lo más reciente que quepa.
+  function context() {
+    const m = conv.turns.flatMap(t => [{ role: "user", content: t.q }, { role: "assistant", content: t.a }]).slice(-KEEP);
+    while (m.reduce((n, x) => n + x.content.length, 0) > MAX_CHARS) m.splice(0, 2);
+    return m;
+  }
+  const when = at => {
+    const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    return today ? `Hoy, ${d.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" })}` : d.toLocaleDateString("es-MX", { day: "numeric", month: "long" });
+  };
+  let then = null;   // qué hacer al salir de la lista
+  function openPast() {
+    quiet();
+    const list = h("div", "list"), all = saved.flatMap(c => c.turns.map((t, i) => ({ c, t, i }))).sort((a, b) => b.t.at - a.t.at);
+    for (const { c, t, i } of all) list.append(btn("f", () => leave(() => reopen(c, i)), h("span", "", t.q), h("span", "when", when(t.at))));
+    let sure = false;
+    const wipe = btn("f wipe", () => {
+      if (!sure) { sure = true; wipe.textContent = "Pellizca otra vez para borrar todo"; return; }
+      leave(() => { saved = []; store.set("charlas", "[]"); reset(); });
+    }, "Borrar historial");
+    wipe.addEventListener("blur", () => { sure = false; wipe.textContent = "Borrar historial"; });
+    list.append(wipe);
+    past.replaceChildren(h("h1", "", "Tus preguntas"), list, btn("f back", () => leave(() => focus(old)), "Volver"));
+    past.lastChild.style.height = "72px";
+    pane.hidden = ask.hidden = row.hidden = true; past.hidden = false;
+    // Un paso en el historial del navegador, para que el gesto de atrás cierre la lista.
+    history.pushState({ lista: true }, "");
+    focus(list.firstChild);
+  }
+  function leave(fn) { then = fn; history.back(); }
+  addEventListener("popstate", () => {
+    if (past.hidden) return;
+    past.hidden = true; past.replaceChildren();
+    pane.hidden = ask.hidden = false;
+    paint();
+    const fn = then || (() => focus(old));
+    then = null;
+    fn();
+  });
+  function reopen(c, i) {
+    conv = c;
+    const turns = c.turns.map(t => h("div", "turn", h("p", "you", t.q), h("p", "it", t.a), ...(t.src?.length ? [h("p", "src", `Fuentes: ${t.src.join(", ")}`)] : [])));
+    pane.replaceChildren(...turns);
+    last = c.turns[i].a; lastTurn = turns[i];
+    paint();
+    turns.at(-1).style.minHeight = pane.clientHeight + "px";
+    pane.scrollTop = turns[i].offsetTop;
+    focus(turns[i].offsetHeight > pane.clientHeight + 4 ? pane : hear);
   }
 
   async function send(text) {
@@ -164,6 +235,7 @@ function chat() {
     pane.querySelector(".empty")?.remove();
     // El último turno ocupa todo el cuadro para que la pregunta quede arriba.
     pane.querySelectorAll(".turn").forEach(t => { t.style.minHeight = ""; });
+    lastTurn = turn;
     turn.style.minHeight = pane.clientHeight + "px";
     pane.append(turn);
     paint();
@@ -171,7 +243,7 @@ function chat() {
     pane.scrollTop = turn.offsetTop;
     focus(ask);
 
-    const messages = [...history, { role: "user", content: text }];
+    const messages = [...context(), { role: "user", content: text }];
     let answer = "", end = "", error = "", sources = [];
     try {
       const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
@@ -202,8 +274,7 @@ function chat() {
     if (error) turn.append(h("p", "bad", error));
     last = answer;
     // Solo se recuerda lo que Claude terminó de contestar.
-    if (answer && !error) history = [...messages, { role: "assistant", content: answer }].slice(-KEEP);
-    while (history.reduce((n, m) => n + m.content.length, 0) > MAX_CHARS) history.splice(0, 2);
+    if (answer && !error) save({ q: text, a: answer, src: sources, at: Date.now() });
     paint();
     focus(pane.scrollTop + pane.clientHeight < pane.scrollHeight - 4 ? pane : ask);
     commit();   // lo que se dictó mientras contestaba
@@ -222,18 +293,25 @@ function chat() {
     if (e.key === "Enter" && at === ask && ask.value.trim()) { e.preventDefault(); return commit(); }
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && row.contains(at)) {
       e.preventDefault();
-      const next = e.key === "ArrowLeft" ? hear : fresh;
-      if (!next.hidden) focus(next);
+      const shown = [...row.children].filter(b => !b.hidden), next = shown[shown.indexOf(at) + (e.key === "ArrowLeft" ? -1 : 1)];
+      if (next) focus(next);
     }
+    // A un lado, directo a Volver: la lista puede ser larga.
+    if (!past.hidden && e.key.startsWith("Arrow") && !up && !down) { e.preventDefault(); return focus(past.lastChild); }
     if (!up && !down) return;
     e.preventDefault();
+    if (!past.hidden) {
+      const items = [...past.querySelectorAll("button")], next = items[items.indexOf(at) + (up ? -1 : 1)];
+      if (next) { focus(next); next.scrollIntoView({ block: "nearest" }); }
+      return;
+    }
     const room = pane.scrollHeight - pane.clientHeight;
     if (at === pane) {
       if (up || pane.scrollTop < room - 2) pane.scrollTop += up ? -150 : 150;
       else focus(ask);
     } else if (at === ask) {
       if (up && room > 2) focus(pane);
-      if (down && !row.hidden) focus(hear.hidden ? fresh : hear);
+      if (down && !row.hidden) focus([...row.children].find(b => !b.hidden));
     } else if (up || !row.contains(at)) focus(ask);
   });
   addEventListener("pagehide", () => { quiet(); busy?.abort(); });
