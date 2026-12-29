@@ -34,3 +34,12 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 - `noticias.json` y `noticias-tarjeta.html` no son archivos: `vercel.json` manda esas direcciones a las funciones de `api/`, que leen los RSS con `dolar/noticias.mjs` cuando alguien las pide. Vercel guarda cada respuesta 10 minutos. No crees archivos con esos nombres, porque Vercel los usaría en lugar de las funciones.
 - Por eso las noticias solo funcionan en Vercel, no en GitHub Pages.
 - Los medios están en la lista `FEEDS` de `dolar/noticias.mjs`. Si uno falla, se usan los demás.
+
+## Hablar con Claude
+
+`claude/` es una app aparte: dictas una pregunta en los lentes y lees la respuesta de Claude.
+
+- Se publica como un proyecto propio de Vercel, importando este repositorio con **Root Directory** en `claude`. Así tiene su propio sitio y no choca con las otras apps. En GitHub Pages no funciona, porque necesita la función `claude/api/hablar.mjs`.
+- Usa dos variables de entorno de Vercel: `ANTHROPIC_API_KEY` (la clave de la API de Claude, que se cobra por uso) y `CODIGO_ACCESO` (16 caracteres o más, para que nadie más gaste tu saldo). No las guardes en este repositorio: es público.
+- Abre el sitio en el celular con `?configurar`: genera el código, comprueba que todo esté listo y agrega la app a los lentes.
+- La app no usa el micrófono directamente. El cuadro de texto abre el dictado de los lentes, y Claude recibe la instrucción de interpretar las palabras mal reconocidas.

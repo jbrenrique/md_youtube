@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+<meta name="description" content="Pregúntale a Claude por voz desde los Meta Ray-Ban Display.">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Hablar con Claude</title>
+<link rel="icon" type="image/png" sizes="96x96" href="icono.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a;--fill:#2a2412}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:600px;height:600px;overflow:hidden;background:#000;color:var(--ink);font:28px/1.35 system-ui,Roboto,sans-serif}
+button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
+.f{border:4px solid var(--line);border-radius:18px}
+.f:focus{border-color:var(--on);background:var(--fill);box-shadow:0 0 14px #ffd24a66}
+#app{width:600px;height:600px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.talk{position:relative;flex:1;min-height:0;overflow:hidden;padding:0 18px;border-color:transparent}
+.talk:focus{background:none;box-shadow:none}
+.turn{padding:14px 0}
+.turn .you{font-size:22px;color:var(--soft);margin-bottom:10px}
+.turn .it{white-space:pre-wrap;overflow-wrap:anywhere}
+.turn .bad{color:#ff9d8a}
+.empty{padding-top:120px;text-align:center}
+.empty h1{font-size:38px;margin-bottom:14px}
+.empty p{color:var(--soft);font-size:25px}
+.ask{width:100%;height:92px;padding:0 24px;font-weight:600}
+.ask::placeholder{color:var(--ink);opacity:1}
+.row{display:flex;gap:12px}
+.row button{flex:1;height:72px;font-size:24px}
+[hidden]{display:none!important}
+/* Página para el celular */
+html.setup,.setup body{width:auto;height:auto;overflow:auto}
+.setup #app{display:block;width:auto;height:auto;padding:28px 26px 60px;font-size:23px;line-height:1.45}
+.setup h1{font-size:36px;margin-bottom:12px}
+.setup h2{font-size:27px;margin:34px 0 10px;color:var(--on)}
+.setup p{margin-bottom:12px}
+.setup a{color:#8fd3ff}
+.setup code{display:block;padding:18px;border:2px solid #77746c;border-radius:12px;background:#111;font:22px monospace;overflow-wrap:anywhere;user-select:all}
+.setup .go{display:block;width:100%;padding:20px;margin:14px 0;border-radius:14px;background:var(--on);color:#000;font-weight:700;text-align:center;font-size:25px;text-decoration:none}
+.setup :is(button,a):focus-visible{outline:4px solid #8fd3ff;outline-offset:3px}
+.setup .msg{color:var(--on)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+/* Hablar con Claude en Meta Ray-Ban Display: 600x600, flechas + Enter.
+   Al pellizcar el cuadro de texto, los lentes abren su propio dictado y avisan
+   con "change" al terminar. El acceso llega en la dirección (?acceso=), que se
+   arma en ?configurar desde el celular. */
+const API = "api/hablar";
+const KEEP = 20;   // mensajes anteriores que se mandan como contexto
+const MAX_CHARS = 16000;   // el servidor acepta 20000 con la pregunta nueva
+const app = document.getElementById("app");
+const q = new URLSearchParams(location.search);
+const store = {
+  get(k) { try { return localStorage.getItem("hc." + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("hc." + k, v); } catch {} }
+};
+function h(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+function btn(cls, fn, ...kids) {
+  const b = h("button", cls, ...kids);
+  b.type = "button";
+  b.addEventListener("click", fn);
+  return b;
+}
+const auth = code => ({ Authorization: `Bearer ${code}` });
+
+/* ---------- Lentes ---------- */
+function chat() {
+  const code = q.get("acceso") || store.get("codigo") || "";
+  if (q.get("acceso")) store.set("codigo", code);
+  let history = [], busy = null, last = "";
+  const voice = window.speechSynthesis;
+
+  const pane = h("section", "talk f");
+  pane.tabIndex = -1;
+  pane.setAttribute("aria-label", "Conversación");
+  const ask = h("input", "f ask");
+  ask.type = "text"; ask.autocomplete = "off"; ask.maxLength = 2000;
+  ask.setAttribute("aria-label", "Tu pregunta");
+  const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva");
+  const row = h("div", "row", hear, fresh);
+  app.append(pane, ask, row);
+
+  const focus = e => e.focus({ preventScroll: true });
+  const quiet = () => { voice?.cancel(); hear.textContent = "Escuchar"; };
+  const paint = () => {
+    ask.placeholder = busy ? "Pensando…" : history.length ? "Pellizca para seguir" : "Pellizca y habla";
+    row.hidden = !pane.querySelector(".turn");
+    hear.hidden = !voice || !last || Boolean(busy);
+    fresh.textContent = busy ? "Detener" : "Nueva";
+  };
+
+  function reset() {
+    if (busy) return busy.abort();
+    quiet(); history = []; last = "";
+    pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Claude"),
+      h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
+    paint(); focus(ask);
+  }
+
+  function speak() {
+    if (voice.speaking) return quiet();
+    const u = new SpeechSynthesisUtterance(last);
+    u.lang = "es-MX";
+    u.onend = u.onerror = () => { hear.textContent = "Escuchar"; };
+    hear.textContent = "Callar";
+    voice.speak(u);
+  }
+
+  async function send(text) {
+    quiet();
+    const control = busy = new AbortController();
+    const it = h("p", "it", "…"), turn = h("div", "turn", h("p", "you", text), it);
+    pane.querySelector(".empty")?.remove();
+    // El último turno ocupa todo el cuadro para que la pregunta quede arriba.
+    pane.querySelectorAll(".turn").forEach(t => { t.style.minHeight = ""; });
+    turn.style.minHeight = pane.clientHeight + "px";
+    pane.append(turn);
+    paint();
+    turn.style.minHeight = pane.clientHeight + "px";
+    pane.scrollTop = turn.offsetTop;
+    focus(ask);
+
+    const messages = [...history, { role: "user", content: text }];
+    let answer = "", end = "", error = "";
+    try {
+      const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
+      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let rest = ""; ;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const lines = (rest + value).split("\n");
+        rest = lines.pop();
+        for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
+          if (o.t) { answer += o.t; it.textContent = answer; }
+          if (o.fin) end = o.fin;
+          if (o.error) error = o.error;
+        }
+      }
+      if (end === "refusal") { answer = ""; error = "Claude no puede ayudar con eso."; }
+      else if (!end && !error) error = "Se cortó la conexión.";
+    } catch (e) {
+      error = control.signal.aborted ? "Detenido." : e instanceof TypeError ? "Sin conexión. Intenta otra vez." : e.message;
+    }
+    busy = null;
+    answer = answer.trim();
+    it.textContent = answer + (end === "max_tokens" ? "…" : "");
+    if (error) turn.append(h("p", "bad", error));
+    last = answer;
+    // Solo se recuerda lo que Claude terminó de contestar.
+    if (answer && !error) history = [...messages, { role: "assistant", content: answer }].slice(-KEEP);
+    while (history.reduce((n, m) => n + m.content.length, 0) > MAX_CHARS) history.splice(0, 2);
+    paint();
+    focus(pane.scrollTop + pane.clientHeight < pane.scrollHeight - 4 ? pane : ask);
+    commit();   // lo que se dictó mientras contestaba
+  }
+
+  const commit = () => {
+    const text = ask.value.trim();
+    if (!text || busy) return;
+    ask.value = "";
+    send(text);
+  };
+  ask.addEventListener("change", commit);
+
+  addEventListener("keydown", e => {
+    const at = document.activeElement, up = e.key === "ArrowUp", down = e.key === "ArrowDown";
+    if (e.key === "Enter" && at === ask && ask.value.trim()) { e.preventDefault(); return commit(); }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && row.contains(at)) {
+      e.preventDefault();
+      const next = e.key === "ArrowLeft" ? hear : fresh;
+      if (!next.hidden) focus(next);
+    }
+    if (!up && !down) return;
+    e.preventDefault();
+    const room = pane.scrollHeight - pane.clientHeight;
+    if (at === pane) {
+      if (up || pane.scrollTop < room - 2) pane.scrollTop += up ? -150 : 150;
+      else focus(ask);
+    } else if (at === ask) {
+      if (up && room > 2) focus(pane);
+      if (down && !row.hidden) focus(hear.hidden ? fresh : hear);
+    } else if (up || !row.contains(at)) focus(ask);
+  });
+  addEventListener("pagehide", () => { quiet(); busy?.abort(); });
+  reset();
+}
+
+/* ---------- Celular ---------- */
+function setup() {
+  document.documentElement.classList.add("setup");
+  document.querySelector("meta[name=viewport]").content = "width=600";
+  let code = store.get("codigo");
+  if (!code) {
+    code = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+    store.set("codigo", code);
+  }
+  const mine = `${location.origin}${location.pathname}?acceso=${code}`;
+  const msg = h("p", "msg"), done = h("div");
+  msg.setAttribute("role", "status");
+  done.hidden = true;
+  const link = (href, text) => { const a = h("a", "", text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+  const copy = (text, label) => {
+    const b = btn("go", async () => {
+      try { await navigator.clipboard.writeText(text); b.textContent = "Copiado"; } catch { b.textContent = "Mantén presionado el texto para copiarlo"; }
+      setTimeout(() => { b.textContent = label; }, 2500);
+    }, label);
+    return b;
+  };
+  const add = h("a", "go", "Agregar a mis lentes");
+  add.href = `fb-viewapp://web_app_deep_link?appName=${encodeURIComponent("Hablar con Claude")}&appUrl=${encodeURIComponent(mine)}`;
+  done.append(h("h2", "", "3. Agrega la app"), h("p", "", "Este botón abre la app Meta AI. No compartas la dirección: quien la tenga puede gastar tu saldo."), add,
+    h("p", "", "Si no abre, copia tu dirección y agrégala en Meta AI como acceso directo."), h("code", "", mine), copy(mine, "Copiar mi dirección"));
+
+  async function check() {
+    msg.textContent = "Revisando…"; done.hidden = true;
+    let s;
+    try {
+      const r = await fetch(API, { headers: auth(code), cache: "no-store" });
+      if (!r.ok) throw 0;
+      s = await r.json();
+    } catch { msg.textContent = "Este sitio no tiene el servidor de la app. Abre la dirección que te dio Vercel."; return; }
+    msg.textContent = !s.clave ? "Falta ANTHROPIC_API_KEY. Si ya la pusiste, vuelve a publicar en Vercel."
+      : !s.codigo ? "Falta CODIGO_ACCESO. Si ya lo pusiste, vuelve a publicar en Vercel."
+      : !s.acceso ? "El CODIGO_ACCESO de Vercel no es igual al de esta página. Cópialo otra vez."
+      : "Los dos datos están en Vercel. Ya puedes agregar la app.";
+    done.hidden = !s.acceso || !s.clave;
+  }
+  app.append(h("h1", "", "Hablar con Claude"), h("p", "", "Haz esto una sola vez, desde este celular."),
+    h("h2", "", "1. Saca tu clave de Claude"),
+    h("p", "", "Entra a ", link("https://platform.claude.com/settings/keys", "la consola de Claude"), ", crea una clave y cópiala. Se paga aparte de tu suscripción: carga poco saldo y deja apagada la recarga automática para no gastar de más."),
+    h("h2", "", "2. Guarda dos datos en Vercel"),
+    h("p", "", "En tu proyecto de Vercel abre Settings, Environment Variables, y agrega:"),
+    h("p", "", h("b", "", "ANTHROPIC_API_KEY"), ": la clave que copiaste. No la pegues en esta página."),
+    h("p", "", h("b", "", "CODIGO_ACCESO"), ": este código, para que solo tú uses la app."),
+    h("code", "", code), copy(code, "Copiar código"),
+    h("p", "", "Después, en Deployments, abre el menú de la última publicación y elige Redeploy."),
+    btn("go", check, "Comprobar"), msg, done);
+}
+
+q.has("configurar") ? setup() : chat();
+</script>
+</body>
+</html>
