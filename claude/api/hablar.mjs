@@ -3,31 +3,20 @@
    {"t": texto}, {"paso": "busca"}, {"fuentes": [sitios]}, {"fin": motivo} o
    {"error": mensaje}.
    La clave y el código viven solo en las variables de entorno de Vercel. */
-import { createHash, timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
+import { access, json } from "../lib/acceso.mjs";
 
-const MIN_CODE = 16;       // un código corto se podría adivinar
 const MAX_MESSAGES = 21;
 const MAX_CHARS = 20000;   // tope de lo que se paga por pregunta
 const MAX_SEARCHES = 2;    // cada búsqueda se cobra aparte
 const MAX_RESUMES = 3;
 
 const SYSTEM = `Eres Claude y hablas con una persona que lleva unos lentes con una pantalla muy pequeña.
-Contesta en español de México, salvo que te pidan otro idioma. Ve directo a la respuesta, en menos de 60 palabras; si te piden más detalle, puedes llegar a 150.
+Contesta en español de México aunque el dictado o las fuentes estén en inglés, salvo que te pidan otro idioma. Ve directo a la respuesta, en menos de 60 palabras; si te piden más detalle, puedes llegar a 150.
 Escribe texto corrido, sin Markdown, listas, emojis ni enlaces, porque también puede leerse en voz alta.
 Los mensajes llegan por dictado y pueden traer palabras mal reconocidas, sin acentos o partidas. Interpreta lo que la persona quiso decir por cómo suena, sin comentar los errores. Solo si de verdad no se entiende, pregunta en una frase corta qué quiso decir.
 Puedes buscar en internet. Hazlo solo cuando la respuesta dependa de datos del momento, como clima, noticias, precios, horarios o resultados. No anuncies que vas a buscar.
 No puedes ver la cámara ni el calendario.`;
-
-const json = (status, body) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const hash = s => createHash("sha256").update(s).digest();
-
-function access(request) {
-  const code = process.env.CODIGO_ACCESO?.trim() ?? "";
-  const given = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-  const ready = code.length >= MIN_CODE;
-  return { ready, allowed: ready && timingSafeEqual(hash(code), hash(given)) };
-}
 
 function valid(messages) {
   return Array.isArray(messages) && messages.length > 0 && messages.length <= MAX_MESSAGES && messages.length % 2 === 1
