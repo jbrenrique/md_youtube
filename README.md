@@ -5,6 +5,7 @@ App web de YouTube para los lentes Meta Ray-Ban Display, con controles para la N
 - La app es un solo archivo: `index.html`.
 - Sin cuenta de Google, abre en modo de prueba con videos libres.
 - La pestaña «Risa» mezcla lo último de AuronPlay con videos cortos de humor en español. Necesita la cuenta conectada.
+- La pestaña «Vistos» guarda los últimos 50 videos vistos en esta app y el minuto donde te quedaste, solo en los lentes (`localStorage`).
 - Para conectar una cuenta, abre la página en el celular con `?configurar` al final de la dirección.
 
 No guardes claves de Google en este repositorio: es público.

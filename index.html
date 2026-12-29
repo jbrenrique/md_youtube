@@ -19,7 +19,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0;text-
 .f:focus{border-color:var(--on);background:var(--fill);box-shadow:0 0 14px #ffd24a66}
 #app{position:relative;width:600px;height:600px;overflow:hidden}
 .bar{display:flex;height:88px;position:relative;z-index:2;background:#000}
-.bar .f{flex:1;height:88px;text-align:center;font-size:21px;color:var(--soft)}
+.bar .f{flex:1 1 auto;height:88px;text-align:center;font-size:20px;color:var(--soft)}
 .bar .f.sel{color:var(--on);font-weight:700}
 .bar .f.back{flex:1;text-align:left;padding:0 16px;color:var(--ink);font-size:24px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .win{position:absolute;top:96px;left:0;right:0;bottom:0;overflow:hidden}
@@ -335,7 +335,7 @@ addEventListener("blur", () => setTimeout(() => {
 }, 50));
 
 /* ---------- Piezas ---------- */
-const TABS = [["Nuevo", home], ["Risa", laugh], ["Canales", channels], ["Buscar", search], ["Popular", popular], ["Ajustes", settings]];
+const TABS = [["Nuevo", home], ["Vistos", watched], ["Risa", laugh], ["Canales", channels], ["Buscar", search], ["Popular", popular], ["Ajustes", settings]];
 function frame(view, sel, title) {
   const bar = h("nav", "bar");
   if (title != null) bar.append(btn("back", back, "‹ " + title));
@@ -347,12 +347,12 @@ function frame(view, sel, title) {
 }
 const note = t => h("p", "note", t);
 function img(url) { const i = h("img"); i.alt = ""; i.loading = "lazy"; i.onerror = () => i.remove(); if (url) i.src = url; return i; }
-function videoCard(v, list) {
+function videoCard(v, list, line) {
   const p = store.get("pos", {})[v.id];
   const th = h("div", "th", img(v.img), v.live ? h("span", "dur", "En vivo") : v.secs ? h("span", "dur", clock(v.secs)) : null);
   if (p && v.secs) { const s = h("i", "seen"); s.style.width = Math.min(100, p.t / v.secs * 100) + "%"; th.append(s); }
   return btn("card", () => play(list, list.indexOf(v)), th,
-    h("div", "tx", h("div", "t", v.title), h("div", "s", v.channel), v.at ? h("div", "s", ago(v.at)) : null));
+    h("div", "tx", h("div", "t", v.title), h("div", "s", v.channel), line ? h("div", "s", line) : v.at ? h("div", "s", ago(v.at)) : null));
 }
 // Carga datos en una pantalla; si falla, muestra el motivo y un botón que sirve.
 async function fill(view, track, load) {
@@ -412,6 +412,41 @@ function home(view) {
     if (!ok()) return;
     if (!v.length) track.append(note("No hay videos nuevos de tus suscripciones."));
     v.forEach(x => track.append(videoCard(x, v)));
+  });
+}
+// Lo último que se vio en esta app. YouTube no comparte el historial de la cuenta, así que se guarda en los lentes.
+function watched(view) {
+  view.more = null;
+  const track = frame(view, "Vistos");
+  fill(view, track, async ok => {
+    // Una sola vez: recupera los videos a medias de antes de que existiera esta lista.
+    if (signedIn() && !store.get("seenOld", false)) try {
+      const old = await details(Object.keys(store.get("pos", {})).reverse());
+      const cur = store.get("seen", []);
+      store.set("seen", [...cur, ...old.filter(v => !cur.some(x => x.id === v.id))].slice(0, SEEN_MAX));
+      store.set("seenOld", true);
+    } catch (e) { console.warn(e); }
+    if (!ok()) return;
+    const list = store.get("seen", []), pos = store.get("pos", {});
+    if (!list.length) return track.append(note("Aquí saldrán los videos que veas en esta app."));
+    list.forEach(v => {
+      const when = v.seenAt ? " · " + ago(v.seenAt) : "";
+      const card = videoCard(v, list, (pos[v.id] ? "Sigue en " + clock(pos[v.id].t) : v.end ? "Terminado" : "Desde el inicio") + when);
+      card.addEventListener("click", () => { view.opened = v.id; });
+      track.append(card);
+    });
+    let sure = false;
+    const wipe = btn("row", () => {
+      if (!sure) { sure = true; wipe.textContent = "Pellizca otra vez para borrar todo"; return; }
+      store.del("seen"); store.del("pos"); store.set("seenOld", true);
+      view.at = 0; show();
+    }, "Borrar esta lista");
+    track.append(wipe);
+    // El video recién visto sube al principio: el foco lo sigue.
+    const i = list.findIndex(v => v.id === view.opened);
+    if (i >= 0) view.at = i;
+    view.opened = null;
+    if (view.at != null) go(listEls()[Math.min(view.at, list.length - 1)]);
   });
 }
 function laugh(view) {
@@ -567,6 +602,12 @@ function savePos(id, t, dur) {
   ks.slice(0, Math.max(0, ks.length - 300)).forEach(k => delete p[k]);
   store.set("pos", p);
 }
+const SEEN_MAX = 50;
+function saveSeen(v, dur, end) {
+  const { id, title, channel, at, img } = v;
+  store.set("seen", [{ id, title, channel, at, img, secs: Math.floor(dur) || v.secs || 0, seenAt: new Date().toISOString(), end },
+    ...store.get("seen", []).filter(x => x.id !== id)].slice(0, SEEN_MAX));
+}
 const play = (list, i) => open_(v => player(v, list, i));
 function player(view, list, i) {
   view.more = null;
@@ -604,7 +645,15 @@ function player(view, list, i) {
     cur.textContent = clock(t); tot.textContent = clock(d);
     fillBar.style.width = (d ? Math.min(100, t / d * 100) : 0) + "%";
   };
-  const remember = () => { if (ready && !v.live && state !== 0) savePos(v.id, target ?? yt.getCurrentTime(), yt.getDuration()); };
+  let moved = false;   // hasta que el video avance de verdad (o se salte), un 0:00 no borra el minuto guardado
+  const remember = () => {
+    if (!ready || v.live || state === 0 || state === -1) return;
+    const t = target ?? yt.getCurrentTime(), d = yt.getDuration() || 0;
+    if (t > 10) moved = true;
+    if (!moved) return;
+    savePos(v.id, t, d);
+    saveSeen(v, d, !!d && t > d - 15);
+  };
   const says = t => { mid.textContent = t; };
   const startAt = () => v.live ? 0 : (store.get("pos", {})[v.id]?.t || 0);
   const label = () => { title.textContent = v.title; };
@@ -612,7 +661,7 @@ function player(view, list, i) {
     const n = list.indexOf(v) + 1;
     if (n >= list.length) return says("No hay más");
     remember();
-    clearTimeout(seekT); target = null; state = -1;
+    clearTimeout(seekT); target = null; state = -1; moved = false;
     v = list[n]; view.i = n; label(); says("Cargando…"); goFull();
     if (ready) yt.loadVideoById({ videoId: v.id, startSeconds: startAt() });
   };
@@ -620,6 +669,7 @@ function player(view, list, i) {
   const skip = s => {
     if (!ready || state === -1) return;
     const d = yt.getDuration() || 0;
+    moved = true;
     target = Math.max(0, (target ?? yt.getCurrentTime()) + s);
     if (d) target = Math.min(target, Math.max(0, d - 2));
     paint(); clearTimeout(seekT);
@@ -697,7 +747,7 @@ function player(view, list, i) {
           if (view.alive !== mine) return;
           state = e.data;
           says({ 0: "Ver otra vez", 1: "Pausar", 2: "Seguir", 3: "Cargando…" }[state] || "Pellizca para ver");
-          if (state === 0) { savePos(v.id, 0); needControls(acts[1]); }
+          if (state === 0) { savePos(v.id, 0); if (!v.live) saveSeen(v, yt.getDuration(), true); needControls(acts[1]); }
           wake();
         },
         onError: e => {
