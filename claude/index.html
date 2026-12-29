@@ -56,7 +56,6 @@ html.setup,.setup body{width:auto;height:auto;overflow:auto}
    con "change" al terminar. El acceso llega en la dirección (?acceso=), que se
    arma en ?configurar desde el celular. */
 const API = "api/hablar";
-const LANGS = ["es-MX", "es-US", "es-ES", "es"];   // no todos los lentes traen las mismas voces
 const KEEP = 20;   // mensajes anteriores que se mandan como contexto
 const MAX_CHARS = 16000;   // el servidor acepta 20000 con la pregunta nueva
 const app = document.getElementById("app");
@@ -83,8 +82,8 @@ const auth = code => ({ Authorization: `Bearer ${code}` });
 function chat() {
   const code = q.get("acceso") || store.get("codigo") || "";
   if (q.get("acceso")) store.set("codigo", code);
-  let history = [], busy = null, last = "", talk = 0, talking = false;
-  const voice = window.speechSynthesis;
+  let history = [], busy = null, last = "", talking = null;
+  const audio = new Audio();
 
   const pane = h("section", "talk f");
   pane.tabIndex = -1;
@@ -98,13 +97,13 @@ function chat() {
 
   const focus = e => e.focus({ preventScroll: true });
   const quiet = () => {
-    talk++; talking = false; voice?.cancel();
+    talking?.abort(); talking = null; audio.pause();
     hear.textContent = "Escuchar"; pane.querySelector(".tts")?.remove();
   };
   const paint = () => {
     ask.placeholder = busy ? "Pensando…" : history.length ? "Pellizca para seguir" : "Pellizca y habla";
     row.hidden = !pane.querySelector(".turn");
-    hear.hidden = !voice || !last || Boolean(busy);
+    hear.hidden = !last || Boolean(busy);
     fresh.textContent = busy ? "Detener" : "Nueva";
   };
 
@@ -116,46 +115,46 @@ function chat() {
     paint(); focus(ask);
   }
 
-  // Lee una frase. Devuelve "" si se oyó, o el motivo si no.
-  function say(text, lang) {
-    return new Promise(done => {
-      const u = new SpeechSynthesisUtterance(text);
-      let began = 0;
-      const wait = setTimeout(() => done("no empezó"), 5000);
-      const end = r => { clearTimeout(wait); done(r); };
-      u.lang = lang;
-      u.onstart = () => { began = Date.now(); clearTimeout(wait); };
-      u.onend = () => end(began && Date.now() - began > 250 ? "" : "terminó sin sonar");
-      u.onerror = e => end(e.error || "error");
-      voice.speak(u);
-    });
+  // Los lentes solo traen voz en inglés, así que el audio en español lo hace el servidor.
+  async function fetchVoice(texto, signal) {
+    const r = await fetch("api/voz", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ texto }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `error ${r.status}`);
+    return URL.createObjectURL(await r.blob());
   }
+  const play = (src, signal) => new Promise((done, fail) => {
+    signal.addEventListener("abort", done, { once: true });
+    audio.onended = done;
+    audio.onerror = () => fail(new Error(audio.error?.message || "audio no compatible"));
+    audio.src = src;
+    audio.play().catch(fail);
+  });
   async function speak() {
     if (talking) return quiet();
     quiet();
-    const mine = talk, parts = last.match(/[^.!?]+(?:[.!?]+(?!\s)[^.!?]+)*[.!?]*\s*/g) || [last], why = [];
-    talking = true; hear.textContent = "Callar";
-    let lang = store.get("voz");
-    for (const part of parts.map(p => p.trim()).filter(Boolean)) {
-      const known = LANGS.includes(lang);
-      let ok = false;
-      for (const l of known ? [lang, ...LANGS.filter(x => x !== lang)] : LANGS) {
-        const fault = await say(part, l);
-        if (mine !== talk) return;
-        if (!fault) { ok = true; lang = l; store.set("voz", l); break; }
-        why.push(`${l}: ${fault}`);
-        voice.cancel();
+    const { signal } = talking = new AbortController();
+    hear.textContent = "Cargando…";
+    // Frase por frase, para empezar pronto; la siguiente se pide mientras suena la actual.
+    const parts = (last.match(/(?:[^.!?]|[.!?](?!\s|$))+[.!?]*\s*/g) || [last]).flatMap(p => p.trim().match(/.{1,500}(?:\s|$)|.{1,500}/gs) || []);
+    const get = i => { const p = i < parts.length ? fetchVoice(parts[i], signal) : null; p?.catch(() => {}); return p; };
+    try {
+      for (let i = 0, next = get(0); i < parts.length; i++) {
+        const src = await next;
+        next = get(i + 1);
+        if (signal.aborted) return;
+        hear.textContent = "Callar";
+        await play(src, signal);
+        URL.revokeObjectURL(src);
+        if (signal.aborted) return;
       }
-      if (!ok) {
-        quiet();
-        // En los lentes no hay consola: la falla se muestra para poder corregirla.
-        const p = h("p", "bad tts", `No pude leerlo en voz alta (${why.slice(-LANGS.length).join(", ")}).`);
-        pane.querySelector(".turn:last-child")?.append(p);
-        p.scrollIntoView({ block: "nearest" });
-        return;
-      }
+      quiet();
+    } catch (e) {
+      if (signal.aborted) return;
+      quiet();
+      // En los lentes no hay consola: la falla se muestra para poder corregirla.
+      const p = h("p", "bad tts", `No pude leerlo en voz alta: ${e.message}`);
+      pane.querySelector(".turn:last-child")?.append(p);
+      p.scrollIntoView({ block: "nearest" });
     }
-    quiet();
   }
 
   async function send(text) {
