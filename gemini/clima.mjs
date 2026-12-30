@@ -34,7 +34,7 @@ export async function weather({ ciudad, region } = {}, here, signal) {
     }, signal);
     const c = w.current, d = w.daily;
     return {
-      lugar: name, unidades: "grados Celsius, km/h y porcentaje",
+      fuente: "open-meteo.com", lugar: name, unidades: "grados Celsius, km/h y porcentaje",
       ahora: { hora: c.time, cielo: SKY[c.weather_code], temperatura: c.temperature_2m, sensacion: c.apparent_temperature, humedad: c.relative_humidity_2m, viento: c.wind_speed_10m },
       dias: d.time.map((fecha, i) => ({ fecha, cielo: SKY[d.weather_code[i]], maxima: d.temperature_2m_max[i], minima: d.temperature_2m_min[i], probabilidad_de_lluvia: d.precipitation_probability_max[i] }))
     };

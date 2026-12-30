@@ -1,8 +1,8 @@
 /* Recibe la conversación desde los lentes, se la pasa a Gemini y devuelve la
    respuesta conforme se escribe, una línea JSON por trozo:
    {"t": texto}, {"fuentes": [sitios]}, {"sugerencias": html}, {"fin": motivo},
-   {"error": mensaje} o {"clima": pedido}. Con el último, los lentes consultan el
-   clima (clima.mjs) y vuelven a llamar con el resultado en "seguir".
+   {"error": mensaje} o {"pide": consulta}. Con el último, los lentes consultan el
+   clima o la ruta y vuelven a llamar con el resultado en "seguir".
    La clave y el código viven solo en las variables de entorno de Vercel. */
 import { access, json } from "../lib/acceso.mjs";
 
@@ -11,17 +11,19 @@ const API = "https://generativelanguage.googleapis.com/v1beta/models/";
 const MODELS = ["gemini-helium", "gemini-3.5-flash-lite"];
 const MAX_MESSAGES = 21;
 const MAX_CHARS = 20000;
-const MAX_STEPS = 6;   // consulta y resultado del clima, hasta 3 veces por pregunta
+const MAX_STEPS = 6;   // consulta y resultado, hasta 3 veces por pregunta
 
 const SYSTEM = `Eres Gemini, de Google, y hablas con una persona que lleva unos lentes con una pantalla muy pequeña.
 Contesta en español de México aunque el dictado o las fuentes estén en inglés, salvo que te pidan otro idioma. Ve directo a la respuesta, en menos de 60 palabras; si te piden más detalle, puedes llegar a 150.
 Escribe texto corrido, sin Markdown, listas, emojis ni enlaces, porque también puede leerse en voz alta.
 Los mensajes llegan por dictado y pueden traer palabras mal reconocidas, sin acentos o partidas. Interpreta lo que la persona quiso decir por cómo suena, sin comentar los errores. Solo si de verdad no se entiende, pregunta en una frase corta qué quiso decir.
-No puedes ver la cámara ni el calendario.`;
+No puedes ver la cámara, el calendario, los correos ni otros datos de su cuenta de Google.`;
 const WITH_SEARCH = "Puedes buscar en internet. Hazlo solo cuando la respuesta dependa de datos del momento, como clima, noticias, precios, horarios o resultados. No anuncies que vas a buscar.";
+const WITH_ROUTES = "Para saber cuánto se tarda en llegar a un lugar usa la función ruta. Di los minutos, el destino que encontró y si hay tráfico. Si la persona dice casa o trabajo y no sabes la dirección, pídesela.";
+const NO_ROUTES = "No puedes calcular cuánto se tarda en llegar a un lugar: dilo y no inventes un tiempo.";
 const NO_SEARCH = "Para el clima usa la función clima. No puedes buscar en internet: si la respuesta depende de otros datos del momento, como noticias, precios, horarios o resultados, dilo en una frase y no inventes; si ayuda, da lo que sabías y aclara que puede haber cambiado.";
 
-const DECLARATION = {
+const WEATHER = {
   name: "clima",
   description: "Clima actual y pronóstico de 4 días. Sin ciudad, da el del lugar aproximado donde está la persona.",
   parametersJsonSchema: {
@@ -33,9 +35,25 @@ const DECLARATION = {
   }
 };
 
+const ROUTE = {
+  name: "ruta",
+  description: "Tiempo de llegada, distancia y tráfico del momento para ir a un lugar.",
+  parametersJsonSchema: {
+    type: "object",
+    properties: {
+      destino: { type: "string", description: "Nombre o dirección del lugar, con la ciudad si se sabe." },
+      origen: { type: "string", description: "Solo si la persona dice que sale de otro lugar. Sin esto se usa su ubicación actual." },
+      modo: { type: "string", enum: ["auto", "moto", "bicicleta", "a pie"], description: "auto si no lo dice." }
+    },
+    required: ["destino"]
+  }
+};
+
 const key = () => process.env.GEMINI_API_KEY?.trim();
 // La búsqueda de Google solo viene en el plan de pago.
 const canSearch = () => /^s[ií]$/i.test(process.env.BUSQUEDA_GOOGLE?.trim() ?? "");
+
+const canRoute = () => Boolean(process.env.TOMTOM_API_KEY?.trim()) && !canSearch();
 
 function valid(messages) {
   return Array.isArray(messages) && messages.length > 0 && messages.length <= MAX_MESSAGES && messages.length % 2 === 1
@@ -49,11 +67,17 @@ function validNext(s) {
     && s.pasos.every((c, i) => c?.role === (i % 2 ? "user" : "model") && Array.isArray(c.parts)) && JSON.stringify(s).length <= 60000);
 }
 
-// Vercel calcula la ciudad con la conexión del celular: es aproximada.
-function place(request) {
+// La ubicación que mandan los lentes, si la persona la activó.
+function validSpot(u) {
+  return u === undefined || (typeof u?.name === "string" && u.name.length <= 200 && [u.lat, u.lon].every(x => typeof x === "string" && /^-?\d{1,3}(\.\d+)?$/.test(x)));
+}
+
+// Sin ella, Vercel calcula la ciudad con la conexión del celular: es aproximada.
+function place(request, spot) {
   const get = k => { try { return decodeURIComponent(request.headers.get(`x-vercel-ip-${k}`) ?? "").slice(0, 80); } catch { return ""; } };
   let zone = get("timezone") || "America/Mexico_City";
   try { new Intl.DateTimeFormat("es-MX", { timeZone: zone }); } catch { zone = "America/Mexico_City"; }
+  if (spot) return { zone, exact: true, ...spot };
   return { zone, name: [get("city"), get("country-region"), get("country")].filter(Boolean).join(", "), lat: get("latitude"), lon: get("longitude") };
 }
 
@@ -92,7 +116,7 @@ async function* generate(model, body, signal) {
   }
 }
 
-// Una respuesta de un modelo, o el clima que le hace falta para darla.
+// Una respuesta de un modelo, o la consulta que le hace falta para darla.
 async function answer(model, body, steps, here, signal, send) {
   const sites = new Set(), parts = [];
   let end = "", wrote = false, hints = "";
@@ -108,11 +132,11 @@ async function answer(model, body, steps, here, signal, send) {
     end = c?.finishReason ?? end;
   }
   if (parts.some(p => p.functionCall) && steps.length < MAX_STEPS) {
-    return send({ clima: { modelo: model, pasos: [...steps, { role: "model", parts }], aqui: { name: here.name, lat: here.lat, lon: here.lon } } });
+    return send({ pide: { modelo: model, pasos: [...steps, { role: "model", parts }], aqui: { name: here.name, lat: here.lat, lon: here.lon } } });
   }
   if (end === "STOP" || end === "MAX_TOKENS") {
     if (!wrote) return send({ error: "Gemini no contestó. Intenta otra vez." });
-    if (steps.some(s => s.parts.some(p => p.functionResponse?.response?.lugar))) sites.add("open-meteo.com");
+    if (steps.length) for (const p of steps.flatMap(s => s.parts)) if (typeof p.functionResponse?.response?.fuente === "string") sites.add(p.functionResponse.response.fuente);
     if (sites.size) send({ fuentes: [...sites].slice(0, 3) });
     if (hints) send({ sugerencias: hints });
     return send({ fin: end.toLowerCase() });
@@ -129,7 +153,7 @@ export async function GET(request) {
     const r = await fetch(API + MODELS[0], { headers: { "x-goog-api-key": key() }, signal: AbortSignal.timeout(8000) }).catch(() => null);
     works = !r || r.ok || !new GeminiError(r.status, await r.json().catch(() => null)).badKey;
   }
-  return json(200, { clave: Boolean(key()), sirve: works, codigo: ready, acceso: allowed });
+  return json(200, { clave: Boolean(key()), sirve: works, codigo: ready, acceso: allowed, rutas: canRoute() });
 }
 
 export async function POST(request) {
@@ -137,18 +161,19 @@ export async function POST(request) {
   if (!ready || !key()) return json(503, { error: "Falta terminar la configuración en Vercel." });
   if (!allowed) return json(401, { error: "Este acceso no es válido. Vuelve a agregar la app desde tu celular." });
 
-  const { messages, seguir } = (await request.json().catch(() => null)) ?? {};
-  if (!valid(messages) || !validNext(seguir)) return json(400, { error: "No pude leer la conversación. Empieza una nueva." });
+  const { messages, ubicacion, seguir } = (await request.json().catch(() => null)) ?? {};
+  if (!valid(messages) || !validNext(seguir) || !validSpot(ubicacion)) return json(400, { error: "No pude leer la conversación. Empieza una nueva." });
 
-  const here = place(request), search = canSearch();
+  const here = place(request, ubicacion), search = canSearch();
   const now = new Date().toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short", timeZone: here.zone });
-  const system = `${SYSTEM}\n${search ? WITH_SEARCH : NO_SEARCH}\nAhora es ${now}. ` + (here.name
-    ? `Por su conexión, la persona parece estar en ${here.name}. Puede no ser exacto: si lo usas, menciona el lugar, y si te dice otro, usa ese.`
+  const system = `${SYSTEM}\n${search ? WITH_SEARCH : NO_SEARCH}\n${canRoute() ? WITH_ROUTES : NO_ROUTES}\nAhora es ${now}. ` + (here.name && here.exact
+    ? `La persona está en ${here.name}, según la ubicación de sus lentes, que compartió contigo. Úsala cuando ayude y, si pregunta dónde está, díselo.`
+    : here.name ? `Por su conexión, la persona parece estar en ${here.name}. Puede no ser exacto: si lo usas o pregunta dónde está, menciona el lugar y que es aproximado, y si te dice otro, usa ese.`
     : "No sabes dónde está la persona: si hace falta, pregúntale la ciudad.");
   const base = {
     systemInstruction: { parts: [{ text: system }] },
     contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-    tools: [search ? { googleSearch: {} } : { functionDeclarations: [DECLARATION] }],
+    tools: [search ? { googleSearch: {} } : { functionDeclarations: canRoute() ? [WEATHER, ROUTE] : [WEATHER] }],
     generationConfig: { maxOutputTokens: 6000, thinkingConfig: { thinkingLevel: "low" } }
   };
 
