@@ -31,7 +31,8 @@ No guardes claves de Google en este repositorio: es público.
 
 La misma app trae un segundo widget, «Noticias», para no instalar otra desde el mismo sitio.
 
-- `dolar/noticias.html` muestra un titular a la vez: las flechas cambian de noticia y el pellizco abre la nota en el sitio del medio. El pellizco solo activa lo que tiene el foco, por eso el foco se queda en «Abrir la nota».
+- `dolar/noticias.html` muestra un titular a la vez: las flechas cambian de noticia y el pellizco abre la nota dentro de la app, porque los lentes no cargan el sitio del medio. Ahí se ve la foto, las flechas pasan de página y «atrás» regresa. El pellizco solo activa lo que tiene el foco, por eso el foco se queda en «Leer la nota».
+- El texto sale del RSS de cada medio: El Universal manda la nota entera y El País solo el inicio. BBC Mundo y La Jornada mandan nada más un resumen, así que solo se usan si faltan notas.
 - `noticias.json` y `noticias-tarjeta.html` no son archivos: `vercel.json` manda esas direcciones a las funciones de `api/`, que leen los RSS con `dolar/noticias.mjs` cuando alguien las pide. Vercel guarda cada respuesta 10 minutos. No crees archivos con esos nombres, porque Vercel los usaría en lugar de las funciones.
 - Por eso las noticias solo funcionan en Vercel, no en GitHub Pages.
 - Los medios están en la lista `FEEDS` de `dolar/noticias.mjs`. Si uno falla, se usan los demás.
