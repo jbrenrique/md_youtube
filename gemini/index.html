@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+<meta name="description" content="Pregúntale a Gemini por voz desde los Meta Ray-Ban Display.">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Hablar con Gemini</title>
+<link rel="icon" type="image/png" sizes="96x96" href="icono.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#3a3a38;--on:#ffd24a;--fill:#2a2412}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:600px;height:600px;overflow:hidden;background:#000;color:var(--ink);font:28px/1.35 system-ui,Roboto,sans-serif}
+button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
+.f{border:4px solid var(--line);border-radius:18px}
+.f:focus{border-color:var(--on);background:var(--fill);box-shadow:0 0 14px #ffd24a66}
+#app{width:600px;height:600px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.talk{position:relative;flex:1;min-height:0;overflow:hidden;padding:0 18px;border-color:transparent}
+.talk:focus{background:none;box-shadow:none}
+.turn{padding:14px 0}
+.turn .you{font-size:22px;color:var(--soft);margin-bottom:10px}
+.turn .it{white-space:pre-wrap;overflow-wrap:anywhere}
+.turn .src{margin-top:10px;font-size:20px;color:var(--soft)}
+.turn .hints{width:100%;height:70px;margin-top:10px;border:0}
+.turn .bad{color:#ff9d8a}
+.empty{padding-top:120px;text-align:center}
+.empty h1{font-size:38px;margin-bottom:14px}
+.empty p{color:var(--soft);font-size:25px}
+.ask{width:100%;height:92px;padding:0 24px;font-weight:600}
+.ask::placeholder{color:var(--ink);opacity:1}
+.row{display:flex;gap:12px}
+.row button{flex:1;height:72px;font-size:24px}
+.past{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px}
+.past h1{font-size:30px;padding:4px 12px 0}
+.past .list{position:relative;flex:1;min-height:0;overflow:hidden}
+.past .list button{display:block;width:100%;padding:14px 20px;margin-bottom:12px;text-align:left}
+.past .list span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.past .list .when{font-size:20px;color:var(--soft)}
+.past .list .wipe{text-align:center;font-size:24px}
+[hidden]{display:none!important}
+/* Página para el celular */
+html.setup,.setup body{width:auto;height:auto;overflow:auto}
+.setup #app{display:block;width:auto;height:auto;padding:28px 26px 60px;font-size:23px;line-height:1.45}
+.setup h1{font-size:36px;margin-bottom:12px}
+.setup h2{font-size:27px;margin:34px 0 10px;color:var(--on)}
+.setup p{margin-bottom:12px}
+.setup a{color:#8fd3ff}
+.setup code{display:block;padding:18px;border:2px solid #77746c;border-radius:12px;background:#111;font:22px monospace;overflow-wrap:anywhere;user-select:all}
+.setup .go{display:block;width:100%;padding:20px;margin:14px 0;border-radius:14px;background:var(--on);color:#000;font-weight:700;text-align:center;font-size:25px;text-decoration:none}
+.setup :is(button,a):focus-visible{outline:4px solid #8fd3ff;outline-offset:3px}
+.setup .msg{color:var(--on)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+/* Hablar con Gemini en Meta Ray-Ban Display: 600x600, flechas + Enter.
+   Al pellizcar el cuadro de texto, los lentes abren su propio dictado y avisan
+   con "change" al terminar. El acceso llega en la dirección (?acceso=), que se
+   arma en ?configurar desde el celular. */
+const API = "api/hablar";
+const SAVED = 100;   // preguntas que se guardan en los lentes
+const KEEP = 20;   // mensajes anteriores que se mandan como contexto
+const MAX_CHARS = 16000;   // el servidor acepta 20000 con la pregunta nueva
+const app = document.getElementById("app");
+const q = new URLSearchParams(location.search);
+const store = {
+  get(k) { try { return localStorage.getItem("hg." + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("hg." + k, v); } catch {} }
+};
+function h(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+function btn(cls, fn, ...kids) {
+  const b = h("button", cls, ...kids);
+  b.type = "button";
+  b.addEventListener("click", fn);
+  return b;
+}
+const auth = code => ({ Authorization: `Bearer ${code}` });
+
+/* ---------- Lentes ---------- */
+function chat() {
+  const code = q.get("acceso") || store.get("codigo") || "";
+  if (q.get("acceso")) store.set("codigo", code);
+  let busy = null, last = "", lastTurn = null, talking = null;
+  // Cada conversación: { id, turns: [{ q, a, src, at }] }. Solo se guardan en estos lentes.
+  let saved = [], conv = { id: 0, turns: [] };
+  try { saved = JSON.parse(store.get("charlas")) || []; } catch {}
+  const audio = new Audio();
+
+  const pane = h("section", "talk f");
+  pane.tabIndex = -1;
+  pane.setAttribute("aria-label", "Conversación");
+  const ask = h("input", "f ask");
+  ask.type = "text"; ask.autocomplete = "off"; ask.maxLength = 2000;
+  ask.setAttribute("aria-label", "Tu pregunta");
+  const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva"), old = btn("f", openPast, "Historial");
+  const row = h("div", "row", hear, fresh, old), past = h("section", "past");
+  past.hidden = true;
+  app.append(pane, ask, row, past);
+
+  const focus = e => e.focus({ preventScroll: true });
+  const quiet = () => {
+    talking?.abort(); talking = null; audio.pause();
+    hear.textContent = "Escuchar"; pane.querySelector(".tts")?.remove();
+  };
+  const paint = () => {
+    ask.placeholder = busy ? "Pensando…" : conv.turns.length ? "Pellizca para seguir" : "Pellizca y habla";
+    fresh.hidden = !pane.querySelector(".turn");
+    old.hidden = !saved.length || Boolean(busy);
+    row.hidden = fresh.hidden && old.hidden;
+    hear.hidden = !last || Boolean(busy);
+    fresh.textContent = busy ? "Detener" : "Nueva";
+  };
+
+  function reset() {
+    if (busy) return busy.abort();
+    quiet(); conv = { id: Date.now(), turns: [] }; last = "";
+    pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Gemini"),
+      h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
+    paint(); focus(ask);
+  }
+
+  // Los lentes solo traen voz en inglés, así que el audio en español lo hace el servidor.
+  async function fetchVoice(texto, signal) {
+    const r = await fetch("api/voz", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ texto }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `error ${r.status}`);
+    return URL.createObjectURL(await r.blob());
+  }
+  const play = (src, signal) => new Promise((done, fail) => {
+    signal.addEventListener("abort", done, { once: true });
+    audio.onended = done;
+    audio.onerror = () => fail(new Error(audio.error?.message || "audio no compatible"));
+    audio.src = src;
+    audio.play().catch(fail);
+  });
+  async function speak() {
+    if (talking) return quiet();
+    quiet();
+    const { signal } = talking = new AbortController();
+    hear.textContent = "Cargando…";
+    // Frase por frase, para empezar pronto; la siguiente se pide mientras suena la actual.
+    const parts = (last.match(/(?:[^.!?]|[.!?](?!\s|$))+[.!?]*\s*/g) || [last]).flatMap(p => p.trim().match(/.{1,500}(?:\s|$)|.{1,500}/gs) || []);
+    const get = i => { const p = i < parts.length ? fetchVoice(parts[i], signal) : null; p?.catch(() => {}); return p; };
+    try {
+      for (let i = 0, next = get(0); i < parts.length; i++) {
+        const src = await next;
+        next = get(i + 1);
+        if (signal.aborted) return;
+        hear.textContent = "Callar";
+        await play(src, signal);
+        URL.revokeObjectURL(src);
+        if (signal.aborted) return;
+      }
+      quiet();
+    } catch (e) {
+      if (signal.aborted) return;
+      quiet();
+      // En los lentes no hay consola: la falla se muestra para poder corregirla.
+      const p = h("p", "bad tts", `No pude leerlo en voz alta: ${e.message}`);
+      lastTurn?.append(p);
+      p.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  /* Historial: una lista de preguntas; al elegir una se abre su conversación. */
+  function save(turn) {
+    conv.turns.push(turn);
+    saved = [conv, ...saved.filter(c => c.id !== conv.id)];
+    for (let n = saved.reduce((k, c) => k + c.turns.length, 0); n > SAVED && saved.length > 1;) n -= saved.pop().turns.length;
+    store.set("charlas", JSON.stringify(saved));
+  }
+  // El contexto que recibe Gemini: lo más reciente que quepa.
+  function context() {
+    const m = conv.turns.flatMap(t => [{ role: "user", content: t.q }, { role: "assistant", content: t.a }]).slice(-KEEP);
+    while (m.reduce((n, x) => n + x.content.length, 0) > MAX_CHARS) m.splice(0, 2);
+    return m;
+  }
+  const when = at => {
+    const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    return today ? `Hoy, ${d.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" })}` : d.toLocaleDateString("es-MX", { day: "numeric", month: "long" });
+  };
+  let then = null;   // qué hacer al salir de la lista
+  function openPast() {
+    quiet();
+    const list = h("div", "list"), all = saved.flatMap(c => c.turns.map((t, i) => ({ c, t, i }))).sort((a, b) => b.t.at - a.t.at);
+    for (const { c, t, i } of all) list.append(btn("f", () => leave(() => reopen(c, i)), h("span", "", t.q), h("span", "when", when(t.at))));
+    let sure = false;
+    const wipe = btn("f wipe", () => {
+      if (!sure) { sure = true; wipe.textContent = "Pellizca otra vez para borrar todo"; return; }
+      leave(() => { saved = []; store.set("charlas", "[]"); reset(); });
+    }, "Borrar historial");
+    wipe.addEventListener("blur", () => { sure = false; wipe.textContent = "Borrar historial"; });
+    list.append(wipe);
+    past.replaceChildren(h("h1", "", "Tus preguntas"), list, btn("f back", () => leave(() => focus(old)), "Volver"));
+    past.lastChild.style.height = "72px";
+    pane.hidden = ask.hidden = row.hidden = true; past.hidden = false;
+    // Un paso en el historial del navegador, para que el gesto de atrás cierre la lista.
+    history.pushState({ lista: true }, "");
+    focus(list.firstChild);
+  }
+  function leave(fn) { then = fn; history.back(); }
+  addEventListener("popstate", () => {
+    if (past.hidden) return;
+    past.hidden = true; past.replaceChildren();
+    pane.hidden = ask.hidden = false;
+    paint();
+    const fn = then || (() => focus(old));
+    then = null;
+    fn();
+  });
+  function reopen(c, i) {
+    conv = c;
+    const turns = c.turns.map(t => h("div", "turn", h("p", "you", t.q), h("p", "it", t.a), ...(t.src?.length ? [h("p", "src", `Fuentes: ${t.src.join(", ")}`)] : [])));
+    pane.replaceChildren(...turns);
+    last = c.turns[i].a; lastTurn = turns[i];
+    paint();
+    turns.at(-1).style.minHeight = pane.clientHeight + "px";
+    pane.scrollTop = turns[i].offsetTop;
+    focus(turns[i].offsetHeight > pane.clientHeight + 4 ? pane : hear);
+  }
+
+  async function send(text) {
+    quiet();
+    const control = busy = new AbortController();
+    const it = h("p", "it", "…"), turn = h("div", "turn", h("p", "you", text), it);
+    pane.querySelector(".empty")?.remove();
+    // El último turno ocupa todo el cuadro para que la pregunta quede arriba.
+    pane.querySelectorAll(".turn").forEach(t => { t.style.minHeight = ""; });
+    lastTurn = turn;
+    turn.style.minHeight = pane.clientHeight + "px";
+    pane.append(turn);
+    paint();
+    turn.style.minHeight = pane.clientHeight + "px";
+    pane.scrollTop = turn.offsetTop;
+    focus(ask);
+
+    const messages = [...context(), { role: "user", content: text }];
+    let answer = "", end = "", error = "", sources = [], hints = "";
+    try {
+      const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
+      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let rest = ""; ;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const lines = (rest + value).split("\n");
+        rest = lines.pop();
+        for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
+          if (o.t) { answer += o.t; it.textContent = answer; }
+          if (o.paso) { answer = ""; it.textContent = "Consultando el clima…"; }
+          if (o.fuentes) sources = o.fuentes;
+          if (o.sugerencias) hints = o.sugerencias;
+          if (o.fin) end = o.fin;
+          if (o.error) error = o.error;
+        }
+      }
+      if (end === "refusal") { answer = ""; error = "Gemini no puede ayudar con eso."; }
+      else if (!end && !error) error = "Se cortó la conexión.";
+    } catch (e) {
+      error = control.signal.aborted ? "Detenido." : e instanceof TypeError ? "Sin conexión. Intenta otra vez." : e.message;
+    }
+    busy = null;
+    answer = answer.trim();
+    it.textContent = answer + (end === "max_tokens" ? "…" : "");
+    if (sources.length && answer) turn.append(h("p", "src", `Fuentes: ${sources.join(", ")}`));
+    if (hints && answer) {
+      // Google pide mostrar sus sugerencias junto a cada respuesta con búsqueda.
+      const f = h("iframe", "hints");
+      f.setAttribute("sandbox", ""); f.tabIndex = -1; f.title = "Sugerencias de búsqueda de Google"; f.srcdoc = hints;
+      turn.append(f);
+    }
+    if (error) turn.append(h("p", "bad", error));
+    last = answer;
+    // Solo se recuerda lo que Gemini terminó de contestar.
+    if (answer && !error) save({ q: text, a: answer, src: sources, at: Date.now() });
+    paint();
+    focus(pane.scrollTop + pane.clientHeight < pane.scrollHeight - 4 ? pane : ask);
+    commit();   // lo que se dictó mientras contestaba
+  }
+
+  const commit = () => {
+    const text = ask.value.trim();
+    if (!text || busy) return;
+    ask.value = "";
+    send(text);
+  };
+  ask.addEventListener("change", commit);
+
+  addEventListener("keydown", e => {
+    const at = document.activeElement, up = e.key === "ArrowUp", down = e.key === "ArrowDown";
+    if (e.key === "Enter" && at === ask && ask.value.trim()) { e.preventDefault(); return commit(); }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && row.contains(at)) {
+      e.preventDefault();
+      const shown = [...row.children].filter(b => !b.hidden), next = shown[shown.indexOf(at) + (e.key === "ArrowLeft" ? -1 : 1)];
+      if (next) focus(next);
+    }
+    // A un lado, directo a Volver: la lista puede ser larga.
+    if (!past.hidden && e.key.startsWith("Arrow") && !up && !down) { e.preventDefault(); return focus(past.lastChild); }
+    if (!up && !down) return;
+    e.preventDefault();
+    if (!past.hidden) {
+      const items = [...past.querySelectorAll("button")], next = items[items.indexOf(at) + (up ? -1 : 1)];
+      if (next) { focus(next); next.scrollIntoView({ block: "nearest" }); }
+      return;
+    }
+    const room = pane.scrollHeight - pane.clientHeight;
+    if (at === pane) {
+      if (up || pane.scrollTop < room - 2) pane.scrollTop += up ? -150 : 150;
+      else focus(ask);
+    } else if (at === ask) {
+      if (up && room > 2) focus(pane);
+      if (down && !row.hidden) focus([...row.children].find(b => !b.hidden));
+    } else if (up || !row.contains(at)) focus(ask);
+  });
+  addEventListener("pagehide", () => { quiet(); busy?.abort(); });
+  reset();
+}
+
+/* ---------- Celular ---------- */
+function setup() {
+  document.documentElement.classList.add("setup");
+  document.querySelector("meta[name=viewport]").content = "width=600";
+  let code = store.get("codigo");
+  if (!code) {
+    code = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+    store.set("codigo", code);
+  }
+  const mine = `${location.origin}${location.pathname}?acceso=${code}`;
+  const msg = h("p", "msg"), done = h("div");
+  msg.setAttribute("role", "status");
+  done.hidden = true;
+  const link = (href, text) => { const a = h("a", "", text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+  const copy = (text, label) => {
+    const b = btn("go", async () => {
+      try { await navigator.clipboard.writeText(text); b.textContent = "Copiado"; } catch { b.textContent = "Mantén presionado el texto para copiarlo"; }
+      setTimeout(() => { b.textContent = label; }, 2500);
+    }, label);
+    return b;
+  };
+  const add = h("a", "go", "Agregar a mis lentes");
+  add.href = `fb-viewapp://web_app_deep_link?appName=${encodeURIComponent("Hablar con Gemini")}&appUrl=${encodeURIComponent(mine)}`;
+  done.append(h("h2", "", "3. Agrega la app"), h("p", "", "Este botón abre la app Meta AI. No compartas la dirección: quien la tenga puede gastar tus preguntas."), add,
+    h("p", "", "Si no abre, copia tu dirección y agrégala en Meta AI como acceso directo."), h("code", "", mine), copy(mine, "Copiar mi dirección"));
+
+  async function check() {
+    msg.textContent = "Revisando…"; done.hidden = true;
+    let s;
+    try {
+      const r = await fetch(API, { headers: auth(code), cache: "no-store" });
+      if (!r.ok) throw 0;
+      s = await r.json();
+    } catch { msg.textContent = "Este sitio no tiene el servidor de la app. Abre la dirección que te dio Vercel."; return; }
+    msg.textContent = !s.clave ? "Falta GEMINI_API_KEY. Si ya la pusiste, vuelve a publicar en Vercel."
+      : !s.sirve ? "Google no aceptó la clave. Copia otra vez GEMINI_API_KEY en Vercel y vuelve a publicar."
+      : !s.codigo ? "Falta CODIGO_ACCESO. Si ya lo pusiste, vuelve a publicar en Vercel."
+      : !s.acceso ? "El CODIGO_ACCESO de Vercel no es igual al de esta página. Cópialo otra vez."
+      : "Los dos datos están en Vercel. Ya puedes agregar la app.";
+    done.hidden = !s.acceso || !s.clave || !s.sirve;
+  }
+  app.append(h("h1", "", "Hablar con Gemini"), h("p", "", "Haz esto una sola vez, desde este celular."),
+    h("h2", "", "1. Saca tu clave de Gemini"),
+    h("p", "", "Entra a ", link("https://aistudio.google.com/apikey", "Google AI Studio"), " con tu cuenta de Google, crea una clave y cópiala. No actives la facturación: así te quedas en el plan gratis."),
+    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados."),
+    h("h2", "", "2. Guarda dos datos en Vercel"),
+    h("p", "", "En tu proyecto de Vercel abre Settings, Environment Variables, y agrega:"),
+    h("p", "", h("b", "", "GEMINI_API_KEY"), ": la clave que copiaste. No la pegues en esta página."),
+    h("p", "", h("b", "", "CODIGO_ACCESO"), ": este código, para que solo tú uses la app."),
+    h("code", "", code), copy(code, "Copiar código"),
+    h("p", "", "Después, en Deployments, abre el menú de la última publicación y elige Redeploy."),
+    btn("go", check, "Comprobar"), msg, done);
+}
+
+q.has("configurar") ? setup() : chat();
+</script>
+</body>
+</html>
