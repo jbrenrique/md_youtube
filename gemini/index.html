@@ -30,6 +30,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
 .empty{padding-top:120px;text-align:center}
 .empty h1{font-size:38px;margin-bottom:14px}
 .empty p{color:var(--soft);font-size:25px}
+.empty .spot{margin-top:18px;font-size:22px}
 .ask{width:100%;height:92px;padding:0 24px;font-weight:600}
 .ask::placeholder{color:var(--ink);opacity:1}
 .row{display:flex;gap:12px}
@@ -104,7 +105,8 @@ function chat() {
   ask.type = "text"; ask.autocomplete = "off"; ask.maxLength = 2000;
   ask.setAttribute("aria-label", "Tu pregunta");
   const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva"), old = btn("f", openPast, "Historial");
-  const row = h("div", "row", hear, fresh, old), past = h("section", "past");
+  const spot = btn("f", toggleSpot, "Usar mi ubicación");
+  const row = h("div", "row", hear, fresh, old, spot), past = h("section", "past");
   past.hidden = true;
   app.append(pane, ask, row, past);
 
@@ -117,7 +119,9 @@ function chat() {
     ask.placeholder = busy ? "Pensando…" : conv.turns.length ? "Pellizca para seguir" : "Pellizca y habla";
     fresh.hidden = !pane.querySelector(".turn");
     old.hidden = !saved.length || Boolean(busy);
-    row.hidden = fresh.hidden && old.hidden;
+    spot.hidden = !fresh.hidden || !code;
+    spot.textContent = store.get("ubicacion") ? "Quitar ubicación" : "Usar mi ubicación";
+    row.hidden = fresh.hidden && old.hidden && spot.hidden;
     hear.hidden = !last || Boolean(busy);
     fresh.textContent = busy ? "Detener" : "Nueva";
   };
@@ -128,6 +132,32 @@ function chat() {
     pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Gemini"),
       h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
     paint(); focus(ask);
+    showSpot();
+  }
+
+  /* Ubicación: solo si la persona la activa con el botón de la pantalla inicial. */
+  async function where(age) {
+    if (!store.get("ubicacion")) return;
+    const { locate } = await import("./ubicacion.mjs");
+    return locate(age);
+  }
+  const note = text => {
+    const box = pane.querySelector(".empty");
+    if (!box) return;
+    box.querySelector(".spot")?.remove();
+    if (text) box.append(h("p", "spot", text));
+  };
+  async function showSpot() {
+    if (!store.get("ubicacion")) return note("");
+    note("Buscando tu ubicación…");
+    try {
+      const p = await where();
+      note(p ? `Estás en ${p.name || "un lugar sin nombre, pero ya puedo darte el clima"}` : "");
+    } catch (e) { note(e.message); }
+  }
+  function toggleSpot() {
+    store.set("ubicacion", store.get("ubicacion") ? "" : "1");
+    paint(); showSpot();
   }
 
   // Los lentes solo traen voz en inglés, así que el audio en español lo hace el servidor.
@@ -229,6 +259,25 @@ function chat() {
     focus(turns[i].offsetHeight > pane.clientHeight + 4 ? pane : hear);
   }
 
+  // Gemini pidió el clima o una ruta: se consulta desde aquí y se le devuelve el resultado.
+  async function route(args, signal) {
+    let aqui;
+    if (!args.origen) {
+      if (!store.get("ubicacion")) return { error: "La persona no ha activado su ubicación. Dile que pellizque Nueva y luego Usar mi ubicación, o que diga de dónde sale." };
+      try { aqui = (await where(60000)).point; } catch (e) { return { error: e.message }; }
+    }
+    const r = await fetch("api/ruta", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ ...args, aqui }) });
+    return await r.json().catch(() => null) ?? { error: "El servicio de rutas no respondió." };
+  }
+  async function consult({ modelo, pasos, aqui }, signal) {
+    const { weather } = await import("./clima.mjs");
+    const calls = pasos.at(-1).parts.filter(p => p.functionCall).map(p => p.functionCall);
+    const parts = await Promise.all(calls.map(async ({ id, name, args }) => ({
+      functionResponse: { ...(id && { id }), name, response: name === "clima" ? await weather(args, aqui, signal) : name === "ruta" ? await route(args ?? {}, signal) : { error: "Esa función no existe." } }
+    })));
+    return { modelo, pasos: [...pasos, { role: "user", parts }] };
+  }
+
   async function send(text) {
     quiet();
     const control = busy = new AbortController();
@@ -247,22 +296,30 @@ function chat() {
     const messages = [...context(), { role: "user", content: text }];
     let answer = "", end = "", error = "", sources = [], hints = "";
     try {
-      const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
-      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-      for (let rest = ""; ;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const lines = (rest + value).split("\n");
-        rest = lines.pop();
-        for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
-          if (o.t) { answer += o.t; it.textContent = answer; }
-          if (o.paso) { answer = ""; it.textContent = "Consultando el clima…"; }
-          if (o.fuentes) sources = o.fuentes;
-          if (o.sugerencias) hints = o.sugerencias;
-          if (o.fin) end = o.fin;
-          if (o.error) error = o.error;
+      // Si la ubicación tarda o falla, se pregunta sin ella.
+      const spotNow = await Promise.race([where().catch(() => null), new Promise(ok => setTimeout(ok, 5000))]);
+      const ubicacion = spotNow ? { name: spotNow.name, lat: spotNow.lat, lon: spotNow.lon } : undefined;
+      control.signal.throwIfAborted();
+      for (let next, wants; ; next = await consult(wants, control.signal)) {
+        wants = null;
+        const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages, ubicacion, seguir: next }) });
+        if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        for (let rest = ""; ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const lines = (rest + value).split("\n");
+          rest = lines.pop();
+          for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
+            if (o.t) { answer += o.t; it.textContent = answer; }
+            if (o.pide) { wants = o.pide; answer = ""; it.textContent = wants.pasos.at(-1).parts.some(p => p.functionCall?.name === "ruta") ? "Calculando la ruta…" : "Consultando el clima…"; }
+            if (o.fuentes) sources = o.fuentes;
+            if (o.sugerencias) hints = o.sugerencias;
+            if (o.fin) end = o.fin;
+            if (o.error) error = o.error;
+          }
         }
+        if (!wants) break;
       }
       if (end === "refusal") { answer = ""; error = "Gemini no puede ayudar con eso."; }
       else if (!end && !error) error = "Se cortó la conexión.";
@@ -364,18 +421,19 @@ function setup() {
       : !s.sirve ? "Google no aceptó la clave. Copia otra vez GEMINI_API_KEY en Vercel y vuelve a publicar."
       : !s.codigo ? "Falta CODIGO_ACCESO. Si ya lo pusiste, vuelve a publicar en Vercel."
       : !s.acceso ? "El CODIGO_ACCESO de Vercel no es igual al de esta página. Cópialo otra vez."
-      : "Los dos datos están en Vercel. Ya puedes agregar la app.";
+      : `Los dos datos están en Vercel. Ya puedes agregar la app.${s.rutas ? " Las rutas también están activas." : ""}`;
     done.hidden = !s.acceso || !s.clave || !s.sirve;
   }
   app.append(h("h1", "", "Hablar con Gemini"), h("p", "", "Haz esto una sola vez, desde este celular."),
     h("h2", "", "1. Saca tu clave de Gemini"),
     h("p", "", "Entra a ", link("https://aistudio.google.com/apikey", "Google AI Studio"), " con tu cuenta de Google, crea una clave y cópiala. No actives la facturación: así te quedas en el plan gratis."),
-    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados."),
+    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados. Si activas tu ubicación, recibe el nombre de la zona donde estás, no el punto exacto. El punto exacto solo va a TomTom cuando pides una ruta."),
     h("h2", "", "2. Guarda dos datos en Vercel"),
     h("p", "", "En tu proyecto de Vercel abre Settings, Environment Variables, y agrega:"),
     h("p", "", h("b", "", "GEMINI_API_KEY"), ": la clave que copiaste. No la pegues en esta página."),
     h("p", "", h("b", "", "CODIGO_ACCESO"), ": este código, para que solo tú uses la app."),
     h("code", "", code), copy(code, "Copiar código"),
+    h("p", "", h("b", "", "TOMTOM_API_KEY"), " (opcional): para preguntar cuánto tardas en llegar, con tráfico. Crea una cuenta gratis en ", link("https://my.tomtom.com/keys", "TomTom"), " y copia la clave que ya viene hecha."),
     h("p", "", "Después, en Deployments, abre el menú de la última publicación y elige Redeploy."),
     btn("go", check, "Comprobar"), msg, done);
 }
