@@ -1,12 +1,15 @@
 /* Junta los titulares de los RSS y arma con ellos la tarjeta de los lentes. Ahí no corre
    JavaScript, así que los titulares van ya escritos. Lo usan las funciones de api/, en Vercel. */
+// La nota se lee dentro de la app, porque los lentes no abren el sitio del medio. Por eso van
+// primero los que mandan texto en su RSS: El Universal, la nota entera; El País, solo el inicio.
+// Los de "backup" mandan nada más un resumen, y se usan si faltan notas.
 // La tarjeta muestra la primera nota de los dos primeros medios que respondan.
 // "only" deja las secciones de noticias, sin deportes, espectáculos ni columnas.
 const FEEDS = [
   { name: "El País", url: "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/mexico/portada" },
   { name: "El Universal", url: "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/?outputType=xml", only: /\/(nacion|metropoli|estados|mundo|cartera)\// },
-  { name: "BBC Mundo", url: "https://feeds.bbci.co.uk/mundo/rss.xml" },
-  { name: "La Jornada", url: "https://www.jornada.com.mx/rss/edicion.xml", only: /\/(politica|economia|estados|mundo)\// }   // edición impresa, una vez al día
+  { name: "BBC Mundo", url: "https://feeds.bbci.co.uk/mundo/rss.xml", backup: true },
+  { name: "La Jornada", url: "https://www.jornada.com.mx/rss/edicion.xml", backup: true, only: /\/(politica|economia|estados|mundo)\// }   // edición impresa, una vez al día
 ];
 const MAX = 12, DAY = 864e5;
 
@@ -19,13 +22,41 @@ const clean = s => decode(decode(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"))
 const field = (item, tag) => clean(item.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"))?.[1] ?? "");
 const cut = (s, max) => s.length <= max ? s : s.slice(0, max).replace(/\s+\S*$/, "").replace(/[\s,;:.]+$/, "") + "…";
 
+// Los párrafos de la nota, sin fotos, videos ni los avisos que el medio mete entre ellos.
+const NOISE = /^(lee tambi[eé]n|leer tambi[eé]n|(tambi[eé]n )?te puede interesar|te recomendamos|[uú]nete a nuestro canal|suscr[ií]bete|seguir leyendo|sigue leyendo)|ya est[aá] en whatsapp/i;
+export function body(item) {
+  const raw = item.match(/<content:encoded>([\s\S]*?)<\/content:encoded>/i)?.[1] ?? "";
+  const html = raw.includes("<![CDATA[") ? raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1") : decode(raw);
+  const lines = html.replace(/\s+/g, " ")
+    .replace(/<(script|style|figure|iframe|blockquote|table)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/(p|h\d|li|div)>/gi, "\n").split("\n");
+  // Un párrafo que es solo un enlace lleva a otra nota, no es parte de esta.
+  const links = l => !clean(l.replace(/<a\b[\s\S]*?<\/a>/gi, ""));
+  return {
+    body: lines.filter(l => !links(l)).map(l => clean(l.replace(/<br\b[^>]*>/gi, " ").replace(/<[^>]*>/g, "")))
+      .filter(l => l && !NOISE.test(l) && !/^[a-z]{2,5}(\/[a-z]{2,5})*$/i.test(l)),   // iniciales de quien editó
+    partial: lines.some(l => /^(seguir|sigue) leyendo/i.test(clean(l)))
+  };
+}
+
+// Los lentes miden 600 puntos: El País manda la foto original si no se le pide un ancho.
+export function photo(item) {
+  const tags = item.match(/<media:(thumbnail|content)\b[^>]*>/gi) ?? [];
+  const tag = tags.find(t => /^<media:thumbnail/i.test(t)) ?? tags.find(t => /type="image\//i.test(t));
+  const url = decode(tag?.match(/\burl="([^"]+)"/i)?.[1] ?? "").replace(/(ichef\.bbci\.co\.uk\/ace\/ws\/)240\//, "$1640/");
+  if (!url.startsWith("https://")) return "";
+  return /\/resizer\/v2\//.test(url) && !/[?&]width=/.test(url) ? `${url}&width=640` : url;
+}
+
 export function parse(xml, { name: source, only = /./ }, now = Date.now()) {
   return (xml.match(/<item[\s>][\s\S]*?<\/item>/gi) ?? []).map(item => ({
     title: field(item, "title"),
     text: cut(field(item, "description"), 240),
     link: field(item, "link"),
     time: Date.parse(field(item, "pubDate")),
-    source
+    source,
+    photo: photo(item),
+    ...body(item)
   })).filter(n => n.title && /^https?:\/\//.test(n.link) && only.test(n.link) && !/\/opinion\//.test(n.link)
     && n.time > now - 2 * DAY && n.time < now + DAY / 24);
 }
@@ -65,7 +96,8 @@ export async function latest() {
       return parse(await r.text(), f);
     } catch (e) { console.warn(`${f.name}: ${e.message}`); return []; }
   }));
-  return mix(lists);
+  const pick = backup => lists.filter((_, i) => !!FEEDS[i].backup === backup);
+  return [...mix(pick(false).map(l => l.filter(n => n.body.length))), ...mix(pick(true))].slice(0, MAX);
 }
 
 // Vercel guarda la respuesta 10 minutos. Si después fallan todos los medios, sigue
