@@ -1,22 +1,12 @@
 /* Clima de Open-Meteo: gratis y sin clave para uso personal. El plan gratis de
-   Gemini no trae búsqueda en internet, así que esta es su forma de saberlo. */
+   Gemini no trae búsqueda en internet, así que esta es su forma de saberlo.
+   Lo piden los lentes y no el servidor: Open-Meteo limita por conexión, y las
+   de Vercel se comparten con muchos otros sitios que agotan ese límite. */
 const SKY = { 0: "despejado", 1: "casi despejado", 2: "medio nublado", 3: "nublado", 45: "niebla", 48: "niebla con escarcha",
   51: "llovizna ligera", 53: "llovizna", 55: "llovizna fuerte", 56: "llovizna helada", 57: "llovizna helada", 61: "lluvia ligera", 63: "lluvia", 65: "lluvia fuerte",
   66: "lluvia helada", 67: "lluvia helada", 71: "nieve ligera", 73: "nieve", 75: "nieve fuerte", 77: "granos de nieve",
   80: "chubascos ligeros", 81: "chubascos", 82: "chubascos fuertes", 85: "chubascos de nieve", 86: "chubascos de nieve", 95: "tormenta", 96: "tormenta con granizo", 99: "tormenta con granizo" };
 const plain = s => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-
-export const DECLARATION = {
-  name: "clima",
-  description: "Clima actual y pronóstico de 4 días. Sin ciudad, da el del lugar aproximado donde está la persona.",
-  parametersJsonSchema: {
-    type: "object",
-    properties: {
-      ciudad: { type: "string", description: "Solo el nombre de la ciudad, por ejemplo Monterrey. Omítelo si la persona no dijo ninguna." },
-      region: { type: "string", description: "Estado o país, si se sabe, para no confundir ciudades con el mismo nombre." }
-    }
-  }
-};
 
 async function get(url, params, signal) {
   const r = await fetch(`${url}?${new URLSearchParams(params)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
@@ -31,7 +21,7 @@ export async function weather({ ciudad, region } = {}, here, signal) {
     let { name, lat, lon } = here;
     if (ciudad) {
       const { results = [] } = await get("https://geocoding-api.open-meteo.com/v1/search", { name: ciudad, count: 10, language: "es" }, signal);
-      const want = plain(region), hit = (want && results.find(x => [x.admin1, x.country, x.country_code].some(v => plain(v) === want))) || results[0];
+      const want = plain(region), hit = (want && results.find(x => [x.admin1, x.country, x.country_code].some(v => v && ` ${plain(v)} `.includes(` ${want} `)))) || results[0];
       if (!hit) return { error: `No encontré la ciudad ${ciudad}.` };
       ({ latitude: lat, longitude: lon } = hit);
       name = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");

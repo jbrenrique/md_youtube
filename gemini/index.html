@@ -229,6 +229,16 @@ function chat() {
     focus(turns[i].offsetHeight > pane.clientHeight + 4 ? pane : hear);
   }
 
+  // Gemini pidió el clima: se consulta desde aquí y se le devuelve el resultado.
+  async function consult({ modelo, pasos, aqui }, signal) {
+    const { weather } = await import("./clima.mjs");
+    const calls = pasos.at(-1).parts.filter(p => p.functionCall).map(p => p.functionCall);
+    const parts = await Promise.all(calls.map(async ({ id, name, args }) => ({
+      functionResponse: { ...(id && { id }), name, response: name === "clima" ? await weather(args, aqui, signal) : { error: "Esa función no existe." } }
+    })));
+    return { modelo, pasos: [...pasos, { role: "user", parts }] };
+  }
+
   async function send(text) {
     quiet();
     const control = busy = new AbortController();
@@ -247,22 +257,26 @@ function chat() {
     const messages = [...context(), { role: "user", content: text }];
     let answer = "", end = "", error = "", sources = [], hints = "";
     try {
-      const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages }) });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
-      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-      for (let rest = ""; ;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const lines = (rest + value).split("\n");
-        rest = lines.pop();
-        for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
-          if (o.t) { answer += o.t; it.textContent = answer; }
-          if (o.paso) { answer = ""; it.textContent = "Consultando el clima…"; }
-          if (o.fuentes) sources = o.fuentes;
-          if (o.sugerencias) hints = o.sugerencias;
-          if (o.fin) end = o.fin;
-          if (o.error) error = o.error;
+      for (let next, wants; ; next = await consult(wants, control.signal)) {
+        wants = null;
+        const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages, seguir: next }) });
+        if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        for (let rest = ""; ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const lines = (rest + value).split("\n");
+          rest = lines.pop();
+          for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
+            if (o.t) { answer += o.t; it.textContent = answer; }
+            if (o.clima) { wants = o.clima; answer = ""; it.textContent = "Consultando el clima…"; }
+            if (o.fuentes) sources = o.fuentes;
+            if (o.sugerencias) hints = o.sugerencias;
+            if (o.fin) end = o.fin;
+            if (o.error) error = o.error;
+          }
         }
+        if (!wants) break;
       }
       if (end === "refusal") { answer = ""; error = "Gemini no puede ayudar con eso."; }
       else if (!end && !error) error = "Se cortó la conexión.";

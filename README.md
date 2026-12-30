@@ -55,6 +55,6 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 
 - Usa dos variables de entorno de Vercel: `GEMINI_API_KEY` (de [Google AI Studio](https://aistudio.google.com/apikey)) y `CODIGO_ACCESO` (16 caracteres o más). No las guardes en este repositorio: es público. El sitio con `?configurar` te guía.
 - Funciona con el plan gratis, que tiene límite de preguntas y deja que Google las use para mejorar sus productos. Pregunta primero a `gemini-helium` y, si se agota o falla, a `gemini-3.5-flash-lite`.
-- El plan gratis no incluye la búsqueda de Google. Por eso el clima sale de [Open-Meteo](https://open-meteo.com) (`gemini/lib/clima.mjs`), que no pide clave, y Gemini avisa cuando otra respuesta depende de datos del momento.
+- El plan gratis no incluye la búsqueda de Google. Por eso el clima sale de [Open-Meteo](https://open-meteo.com) (`gemini/clima.mjs`), que no pide clave, y Gemini avisa cuando otra respuesta depende de datos del momento. Lo consultan los lentes y no la función, porque Open-Meteo limita por conexión y las de Vercel son compartidas.
 - Con el plan de pago, agrega `BUSQUEDA_GOOGLE` con el valor `si` y vuelve a publicar: Gemini buscará en Google, también para el clima.
 - La pantalla, la voz, el acceso y el historial son copias de los de `claude/`, porque cada proyecto de Vercel solo publica su carpeta. Si arreglas algo en una, revisa la otra.
