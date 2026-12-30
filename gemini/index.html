@@ -34,7 +34,13 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0}
 .ask{width:100%;height:92px;padding:0 24px;font-weight:600}
 .ask::placeholder{color:var(--ink);opacity:1}
 .row{display:flex;gap:12px}
-.row button{flex:1;height:72px;font-size:24px}
+.row button{flex:1 1 auto;height:72px;font-size:24px;white-space:nowrap}
+.photo{display:flex;align-items:center;gap:16px;padding:0 18px;color:var(--soft);font-size:24px}
+.photo img{height:96px;border-radius:12px}
+.turn img{display:block;height:130px;border-radius:12px;margin-bottom:10px}
+.past video{flex:1;min-height:0;width:100%;object-fit:contain}
+.past .tell{padding:0 12px;font-size:21px;color:var(--soft);text-align:center}
+.past .shot,.past .back{height:72px;flex:none}
 .past{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px}
 .past h1{font-size:30px;padding:4px 12px 0}
 .past .list{position:relative;flex:1;min-height:0;overflow:hidden}
@@ -97,6 +103,9 @@ function chat() {
   let saved = [], conv = { id: 0, turns: [] };
   try { saved = JSON.parse(store.get("charlas")) || []; } catch {}
   const audio = new Audio();
+  // Las fotos viven solo en memoria: no se guardan en el historial.
+  let photo = "", stopCam = () => {};
+  const photos = new WeakMap();   // turno -> foto
 
   const pane = h("section", "talk f");
   pane.tabIndex = -1;
@@ -105,30 +114,39 @@ function chat() {
   ask.type = "text"; ask.autocomplete = "off"; ask.maxLength = 2000;
   ask.setAttribute("aria-label", "Tu pregunta");
   const hear = btn("f", speak, "Escuchar"), fresh = btn("f", reset, "Nueva"), old = btn("f", openPast, "Historial");
-  const spot = btn("f", toggleSpot, "Usar mi ubicación");
-  const row = h("div", "row", hear, fresh, old, spot), past = h("section", "past");
+  const spot = btn("f", toggleSpot, "Usar mi ubicación"), cam = btn("f", openCam, "Foto");
+  const what = btn("f", () => send("¿Qué es esto?"), "¿Qué es esto?"), drop = btn("f", () => { photo = ""; paint(); focus(ask); }, "Quitar foto");
+  const shown = h("div", "photo");   // la foto que se mandará con la próxima pregunta
+  const row = h("div", "row", what, drop, hear, fresh, old, spot, cam), past = h("section", "past");
   past.hidden = true;
-  app.append(pane, ask, row, past);
+  app.append(pane, shown, ask, row, past);
 
+  const picture = src => { const i = h("img"); i.src = src; i.alt = "Foto"; return i; };
   const focus = e => e.focus({ preventScroll: true });
   const quiet = () => {
     talking?.abort(); talking = null; audio.pause();
     hear.textContent = "Escuchar"; pane.querySelector(".tts")?.remove();
   };
   const paint = () => {
-    ask.placeholder = busy ? "Pensando…" : conv.turns.length ? "Pellizca para seguir" : "Pellizca y habla";
+    ask.placeholder = busy ? "Pensando…" : photo ? "Pellizca y pregunta" : conv.turns.length ? "Pellizca para seguir" : "Pellizca y habla";
     fresh.hidden = !pane.querySelector(".turn");
     old.hidden = !saved.length || Boolean(busy);
     spot.hidden = !fresh.hidden || !code;
     spot.textContent = store.get("ubicacion") ? "Quitar ubicación" : "Usar mi ubicación";
-    row.hidden = fresh.hidden && old.hidden && spot.hidden;
     hear.hidden = !last || Boolean(busy);
+    cam.hidden = !code || Boolean(busy);
+    what.hidden = drop.hidden = shown.hidden = !photo || Boolean(busy);
+    if (!shown.hidden) {
+      hear.hidden = fresh.hidden = old.hidden = spot.hidden = cam.hidden = true;
+      shown.replaceChildren(picture(photo), "Foto lista. Pregunta lo que quieras.");
+    }
+    row.hidden = [...row.children].every(b => b.hidden);
     fresh.textContent = busy ? "Detener" : "Nueva";
   };
 
   function reset() {
     if (busy) return busy.abort();
-    quiet(); conv = { id: Date.now(), turns: [] }; last = "";
+    quiet(); conv = { id: Date.now(), turns: [] }; last = ""; photo = "";
     pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Gemini"),
       h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
     paint(); focus(ask);
@@ -211,8 +229,11 @@ function chat() {
   }
   // El contexto que recibe Gemini: lo más reciente que quepa.
   function context() {
-    const m = conv.turns.flatMap(t => [{ role: "user", content: t.q }, { role: "assistant", content: t.a }]).slice(-KEEP);
+    const m = conv.turns.flatMap(t => [{ role: "user", content: t.foto && !photos.has(t) ? `${t.q}\n(Llevaba una foto que ya no está disponible.)` : t.q, foto: photos.get(t) }, { role: "assistant", content: t.a }]).slice(-KEEP);
     while (m.reduce((n, x) => n + x.content.length, 0) > MAX_CHARS) m.splice(0, 2);
+    // Solo viaja la foto más reciente.
+    const newest = m.findLast(x => x.foto);
+    for (const x of m) if (x.foto && x !== newest) { delete x.foto; x.content += "\n(Llevaba otra foto, anterior.)"; }
     return m;
   }
   const when = at => {
@@ -223,7 +244,7 @@ function chat() {
   function openPast() {
     quiet();
     const list = h("div", "list"), all = saved.flatMap(c => c.turns.map((t, i) => ({ c, t, i }))).sort((a, b) => b.t.at - a.t.at);
-    for (const { c, t, i } of all) list.append(btn("f", () => leave(() => reopen(c, i)), h("span", "", t.q), h("span", "when", when(t.at))));
+    for (const { c, t, i } of all) list.append(btn("f", () => leave(() => reopen(c, i)), h("span", "", t.q), h("span", "when", when(t.at) + (t.foto ? ", con foto" : ""))));
     let sure = false;
     const wipe = btn("f wipe", () => {
       if (!sure) { sure = true; wipe.textContent = "Pellizca otra vez para borrar todo"; return; }
@@ -238,19 +259,61 @@ function chat() {
     history.pushState({ lista: true }, "");
     focus(list.firstChild);
   }
+  /* Cámara: Meta la da a apps web solo con la cuenta de desarrollador verificada y
+     el modo de desarrollador. Se enciende con el botón y se apaga al salir. */
+  const WHY = {
+    NotFoundError: "Los lentes no le dan la cámara a esta app. Revisa que tu cuenta de desarrollador de Meta esté verificada y el modo de desarrollador encendido.",
+    NotAllowedError: "No hay permiso para usar la cámara. Vuelve a intentar y acéptalo, o revisa Permisos en el menú de la app.",
+    NotReadableError: "La cámara está ocupada. Termina la llamada o grabación e intenta otra vez."
+  };
+  async function openCam() {
+    quiet();
+    const video = h("video"), tell = h("p", "tell", "Abriendo la cámara…");
+    video.muted = video.playsInline = video.autoplay = true;
+    const shot = btn("f shot", () => {
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext("2d").drawImage(video, 0, 0);
+      const src = c.toDataURL("image/jpeg", 0.85);
+      leave(() => { photo = src; paint(); focus(ask); });
+    }, "Tomar foto");
+    shot.hidden = true;
+    const back = btn("f back", () => leave(() => focus(cam)), "Volver");
+    past.replaceChildren(video, tell, shot, back);
+    pane.hidden = ask.hidden = row.hidden = true; past.hidden = false;
+    history.pushState({ camara: true }, "");
+    focus(back);
+    let stream = null, over = false;
+    stopCam = () => { over = true; stream?.getTracks().forEach(t => t.stop()); stream = video.srcObject = null; stopCam = () => {}; };
+    const fail = text => { if (!over) { stopCam(); video.hidden = shot.hidden = true; tell.textContent = text; focus(back); } };
+    try {
+      if (!navigator.mediaDevices) throw new DOMException("", "NotFoundError");
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 720 }, height: { ideal: 1280 } } });
+      if (over) return stream.getTracks().forEach(t => t.stop());
+      stream.getVideoTracks()[0].addEventListener("ended", () => fail("La cámara se apagó. Vuelve a intentar."));
+      video.srcObject = stream;
+      await video.play();
+      if (over) return;
+      tell.textContent = "La foto se manda a Google. Evita documentos y datos privados.";
+      shot.hidden = false; focus(shot);
+    } catch (e) { fail(WHY[e.name] || `No pude abrir la cámara: ${e.name}`); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !past.hidden && past.querySelector("video")) leave(() => focus(cam)); });
   function leave(fn) { then = fn; history.back(); }
   addEventListener("popstate", () => {
     if (past.hidden) return;
+    const wasCam = Boolean(past.querySelector("video"));
+    stopCam();
     past.hidden = true; past.replaceChildren();
     pane.hidden = ask.hidden = false;
     paint();
-    const fn = then || (() => focus(old));
+    const fn = then || (() => focus(wasCam ? cam : old));
     then = null;
     fn();
   });
   function reopen(c, i) {
     conv = c;
-    const turns = c.turns.map(t => h("div", "turn", h("p", "you", t.q), h("p", "it", t.a), ...(t.src?.length ? [h("p", "src", `Fuentes: ${t.src.join(", ")}`)] : [])));
+    const turns = c.turns.map(t => h("div", "turn", ...(photos.has(t) ? [picture(photos.get(t))] : []), h("p", "you", t.q), h("p", "it", t.a), ...(t.src?.length ? [h("p", "src", `Fuentes: ${t.src.join(", ")}`)] : [])));
     pane.replaceChildren(...turns);
     last = c.turns[i].a; lastTurn = turns[i];
     paint();
@@ -281,7 +344,8 @@ function chat() {
   async function send(text) {
     quiet();
     const control = busy = new AbortController();
-    const it = h("p", "it", "…"), turn = h("div", "turn", h("p", "you", text), it);
+    const it = h("p", "it", "…"), sent = photo, turn = h("div", "turn", ...(sent ? [picture(sent)] : []), h("p", "you", text), it);
+    photo = "";
     pane.querySelector(".empty")?.remove();
     // El último turno ocupa todo el cuadro para que la pregunta quede arriba.
     pane.querySelectorAll(".turn").forEach(t => { t.style.minHeight = ""; });
@@ -293,7 +357,8 @@ function chat() {
     pane.scrollTop = turn.offsetTop;
     focus(ask);
 
-    const messages = [...context(), { role: "user", content: text }];
+    const messages = [...context(), { role: "user", content: text, foto: sent || undefined }];
+    if (sent) for (const m of messages.slice(0, -1)) if (m.foto) { delete m.foto; m.content += "\n(Llevaba otra foto, anterior.)"; }
     let answer = "", end = "", error = "", sources = [], hints = "";
     try {
       // Si la ubicación tarda o falla, se pregunta sin ella.
@@ -339,7 +404,11 @@ function chat() {
     if (error) turn.append(h("p", "bad", error));
     last = answer;
     // Solo se recuerda lo que Gemini terminó de contestar.
-    if (answer && !error) save({ q: text, a: answer, src: sources, at: Date.now() });
+    if (answer && !error) {
+      const t = { q: text, a: answer, src: sources, at: Date.now(), ...(sent && { foto: true }) };
+      if (sent) photos.set(t, sent);
+      save(t);
+    } else if (sent) photo = sent;   // para volver a preguntar sin tomarla otra vez
     paint();
     focus(pane.scrollTop + pane.clientHeight < pane.scrollHeight - 4 ? pane : ask);
     commit();   // lo que se dictó mientras contestaba
@@ -366,7 +435,7 @@ function chat() {
     if (!up && !down) return;
     e.preventDefault();
     if (!past.hidden) {
-      const items = [...past.querySelectorAll("button")], next = items[items.indexOf(at) + (up ? -1 : 1)];
+      const items = [...past.querySelectorAll("button:not([hidden])")], next = items[items.indexOf(at) + (up ? -1 : 1)];
       if (next) { focus(next); next.scrollIntoView({ block: "nearest" }); }
       return;
     }
@@ -379,7 +448,7 @@ function chat() {
       if (down && !row.hidden) focus([...row.children].find(b => !b.hidden));
     } else if (up || !row.contains(at)) focus(ask);
   });
-  addEventListener("pagehide", () => { quiet(); busy?.abort(); });
+  addEventListener("pagehide", () => { quiet(); stopCam(); busy?.abort(); });
   reset();
 }
 
@@ -427,7 +496,7 @@ function setup() {
   app.append(h("h1", "", "Hablar con Gemini"), h("p", "", "Haz esto una sola vez, desde este celular."),
     h("h2", "", "1. Saca tu clave de Gemini"),
     h("p", "", "Entra a ", link("https://aistudio.google.com/apikey", "Google AI Studio"), " con tu cuenta de Google, crea una clave y cópiala. No actives la facturación: así te quedas en el plan gratis."),
-    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados. Si activas tu ubicación, recibe el nombre de la zona donde estás, no el punto exacto. El punto exacto solo va a TomTom cuando pides una ruta."),
+    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados ni fotografíes documentos. Si activas tu ubicación, recibe el nombre de la zona donde estás, no el punto exacto. El punto exacto solo va a TomTom cuando pides una ruta."),
     h("h2", "", "2. Guarda dos datos en Vercel"),
     h("p", "", "En tu proyecto de Vercel abre Settings, Environment Variables, y agrega:"),
     h("p", "", h("b", "", "GEMINI_API_KEY"), ": la clave que copiaste. No la pegues en esta página."),
