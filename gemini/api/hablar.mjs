@@ -1,0 +1,171 @@
+/* Recibe la conversación desde los lentes, se la pasa a Gemini y devuelve la
+   respuesta conforme se escribe, una línea JSON por trozo:
+   {"t": texto}, {"paso": "clima"}, {"fuentes": [sitios]}, {"sugerencias": html},
+   {"fin": motivo} o {"error": mensaje}.
+   La clave y el código viven solo en las variables de entorno de Vercel. */
+import { access, json } from "../lib/acceso.mjs";
+import { DECLARATION, weather } from "../lib/clima.mjs";
+
+const API = "https://generativelanguage.googleapis.com/v1beta/models/";
+// Los dos tienen plan gratis, cada uno con su límite: si el primero se agota o falla, sigue el otro.
+const MODELS = ["gemini-helium", "gemini-3.5-flash-lite"];
+const MAX_MESSAGES = 21;
+const MAX_CHARS = 20000;
+const MAX_CALLS = 3;   // vueltas de consulta del clima por pregunta
+
+const SYSTEM = `Eres Gemini, de Google, y hablas con una persona que lleva unos lentes con una pantalla muy pequeña.
+Contesta en español de México aunque el dictado o las fuentes estén en inglés, salvo que te pidan otro idioma. Ve directo a la respuesta, en menos de 60 palabras; si te piden más detalle, puedes llegar a 150.
+Escribe texto corrido, sin Markdown, listas, emojis ni enlaces, porque también puede leerse en voz alta.
+Los mensajes llegan por dictado y pueden traer palabras mal reconocidas, sin acentos o partidas. Interpreta lo que la persona quiso decir por cómo suena, sin comentar los errores. Solo si de verdad no se entiende, pregunta en una frase corta qué quiso decir.
+No puedes ver la cámara ni el calendario.`;
+const WITH_SEARCH = "Puedes buscar en internet. Hazlo solo cuando la respuesta dependa de datos del momento, como clima, noticias, precios, horarios o resultados. No anuncies que vas a buscar.";
+const NO_SEARCH = "Para el clima usa la función clima. No puedes buscar en internet: si la respuesta depende de otros datos del momento, como noticias, precios, horarios o resultados, dilo en una frase y no inventes; si ayuda, da lo que sabías y aclara que puede haber cambiado.";
+
+const key = () => process.env.GEMINI_API_KEY?.trim();
+// La búsqueda de Google solo viene en el plan de pago.
+const canSearch = () => /^s[ií]$/i.test(process.env.BUSQUEDA_GOOGLE?.trim() ?? "");
+
+function valid(messages) {
+  return Array.isArray(messages) && messages.length > 0 && messages.length <= MAX_MESSAGES && messages.length % 2 === 1
+    && messages.every((m, i) => m?.role === (i % 2 ? "assistant" : "user") && typeof m.content === "string" && m.content.trim())
+    && messages.reduce((n, m) => n + m.content.length, 0) <= MAX_CHARS;
+}
+
+// Vercel calcula la ciudad con la conexión del celular: es aproximada.
+function place(request) {
+  const get = k => { try { return decodeURIComponent(request.headers.get(`x-vercel-ip-${k}`) ?? "").slice(0, 80); } catch { return ""; } };
+  let zone = get("timezone") || "America/Mexico_City";
+  try { new Intl.DateTimeFormat("es-MX", { timeZone: zone }); } catch { zone = "America/Mexico_City"; }
+  return { zone, name: [get("city"), get("country-region"), get("country")].filter(Boolean).join(", "), lat: get("latitude"), lon: get("longitude") };
+}
+
+class GeminiError extends Error {
+  constructor(status, body) {
+    super(body?.error?.message ?? `HTTP ${status}`);
+    this.status = status;
+    this.badKey = status === 401 || status === 403 || JSON.stringify(body ?? "").includes("API_KEY_INVALID");
+  }
+}
+
+function explain(e) {
+  if (e instanceof TypeError) return "No pude conectar con Gemini. Intenta otra vez.";
+  if (!(e instanceof GeminiError)) return "Algo falló. Intenta otra vez.";
+  if (e.badKey) return "Google no aceptó la clave de Gemini. Revísala en Vercel.";
+  if (e.status === 429) return "Llegaste al límite de Gemini. Espera un minuto; si sigue igual, es el límite del día y se renueva en la madrugada.";
+  if (e.status >= 500) return "Gemini está saturado. Intenta en un momento.";
+  return "Gemini rechazó la pregunta. Intenta otra vez.";
+}
+
+// Pide una respuesta y entrega cada trozo (formato SSE) conforme llega.
+async function* generate(model, body, signal) {
+  const r = await fetch(`${API}${model}:streamGenerateContent?alt=sse`, {
+    method: "POST", signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key() }, body: JSON.stringify(body)
+  });
+  if (!r.ok) throw new GeminiError(r.status, await r.json().catch(() => null));
+  let rest = "";
+  for await (const text of r.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (rest + text).split(/\r?\n/);
+    rest = lines.pop();
+    for (const l of lines) if (l.startsWith("data:")) {
+      const chunk = JSON.parse(l.slice(5));
+      if (chunk.error) throw new GeminiError(chunk.error.code, chunk);
+      yield chunk;
+    }
+  }
+}
+
+// Una pregunta completa con un modelo, incluidas las consultas del clima.
+async function answer(model, base, here, signal, send) {
+  const contents = [...base.contents], sites = new Set();
+  for (let i = 0; ; i++) {
+    const parts = [];
+    let end = "", wrote = false, hints = "";
+    for await (const chunk of generate(model, { ...base, contents }, signal)) {
+      if (chunk.promptFeedback?.blockReason) end = "BLOCKED";
+      const c = chunk.candidates?.[0];
+      for (const p of c?.content?.parts ?? []) {
+        parts.push(p);   // se devuelven tal cual: traen firmas que Gemini necesita
+        if (p.text && !p.thought) { wrote = true; send({ t: p.text }); }
+      }
+      for (const g of c?.groundingMetadata?.groundingChunks ?? []) if (g.web?.title) sites.add(g.web.title);
+      hints = c?.groundingMetadata?.searchEntryPoint?.renderedContent ?? hints;
+      end = c?.finishReason ?? end;
+    }
+    const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
+    if (calls.length && i < MAX_CALLS) {
+      send({ paso: "clima" });
+      const results = await Promise.all(calls.map(async ({ id, name, args }) => {
+        const response = name === "clima" ? await weather(args, here, signal) : { error: "Esa función no existe." };
+        if (!response.error) sites.add("open-meteo.com");
+        return { functionResponse: { ...(id && { id }), name, response } };
+      }));
+      contents.push({ role: "model", parts }, { role: "user", parts: results });
+      continue;
+    }
+    if (end === "STOP" || end === "MAX_TOKENS") {
+      if (!wrote) return send({ error: "Gemini no contestó. Intenta otra vez." });
+      if (sites.size) send({ fuentes: [...sites].slice(0, 3) });
+      if (hints) send({ sugerencias: hints });
+      return send({ fin: end.toLowerCase() });
+    }
+    // Sin motivo, la respuesta se cortó; con cualquier otro, Google la bloqueó.
+    return send(end ? { fin: "refusal" } : { error: "Se cortó la respuesta. Intenta otra vez." });
+  }
+}
+
+// Para la página de configuración: dice qué falta. Consultar el modelo no gasta preguntas.
+export async function GET(request) {
+  const { ready, allowed } = access(request);
+  let works = true;
+  if (allowed && key()) {
+    const r = await fetch(API + MODELS[0], { headers: { "x-goog-api-key": key() }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    works = !r || r.ok || !new GeminiError(r.status, await r.json().catch(() => null)).badKey;
+  }
+  return json(200, { clave: Boolean(key()), sirve: works, codigo: ready, acceso: allowed });
+}
+
+export async function POST(request) {
+  const { ready, allowed } = access(request);
+  if (!ready || !key()) return json(503, { error: "Falta terminar la configuración en Vercel." });
+  if (!allowed) return json(401, { error: "Este acceso no es válido. Vuelve a agregar la app desde tu celular." });
+
+  const messages = (await request.json().catch(() => null))?.messages;
+  if (!valid(messages)) return json(400, { error: "No pude leer la conversación. Empieza una nueva." });
+
+  const here = place(request), search = canSearch();
+  const now = new Date().toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short", timeZone: here.zone });
+  const system = `${SYSTEM}\n${search ? WITH_SEARCH : NO_SEARCH}\nAhora es ${now}. ` + (here.name
+    ? `Por su conexión, la persona parece estar en ${here.name}. Puede no ser exacto: si lo usas, menciona el lugar, y si te dice otro, usa ese.`
+    : "No sabes dónde está la persona: si hace falta, pregúntale la ciudad.");
+  const base = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    tools: [search ? { googleSearch: {} } : { functionDeclarations: [DECLARATION] }],
+    generationConfig: { maxOutputTokens: 6000, thinkingConfig: { thinkingLevel: "low" } }
+  };
+
+  const stop = new AbortController();
+  const signal = request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal;
+  const enc = new TextEncoder();
+  return new Response(new ReadableStream({
+    async start(out) {
+      let wrote = false;
+      const send = o => { wrote ||= Boolean(o.t); out.enqueue(enc.encode(JSON.stringify(o) + "\n")); };
+      for (const [i, model] of MODELS.entries()) {
+        try {
+          await answer(model, base, here, signal, send);
+          break;
+        } catch (e) {
+          if (signal.aborted) return;
+          console.error(model, e?.status, e?.name, e?.message);
+          const again = e instanceof GeminiError && !e.badKey && (e.status === 429 || e.status === 404 || e.status >= 500);
+          if (again && !wrote && i < MODELS.length - 1) continue;
+          send({ error: explain(e) });
+          break;
+        }
+      }
+      out.close();
+    },
+    cancel() { stop.abort(); }
+  }), { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
+}

@@ -48,3 +48,13 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 - Claude busca en internet solo cuando hace falta (hasta 2 búsquedas por pregunta, que se cobran aparte). Para el clima usa la ciudad aproximada que Vercel calcula con la conexión.
 - «Escuchar» usa `claude/api/voz.mjs`, una voz en español que corre en la misma función de Vercel, porque los lentes solo traen voz en inglés. No cobra por uso. La voz (79 MB) no está en el repositorio: `claude/lib/descargar-voz.mjs` la baja en cada publicación.
 - El historial guarda las últimas 100 preguntas con su respuesta solo en los lentes (`localStorage`). Al abrir una, se puede seguir esa conversación.
+
+## Hablar con Gemini
+
+`gemini/` es la misma app que la de Claude, pero contesta Gemini, la IA de Google. Va aparte: otro proyecto de Vercel, con **Root Directory** en `gemini`.
+
+- Usa dos variables de entorno de Vercel: `GEMINI_API_KEY` (de [Google AI Studio](https://aistudio.google.com/apikey)) y `CODIGO_ACCESO` (16 caracteres o más). No las guardes en este repositorio: es público. El sitio con `?configurar` te guía.
+- Funciona con el plan gratis, que tiene límite de preguntas y deja que Google las use para mejorar sus productos. Pregunta primero a `gemini-helium` y, si se agota o falla, a `gemini-3.5-flash-lite`.
+- El plan gratis no incluye la búsqueda de Google. Por eso el clima sale de [Open-Meteo](https://open-meteo.com) (`gemini/lib/clima.mjs`), que no pide clave, y Gemini avisa cuando otra respuesta depende de datos del momento.
+- Con el plan de pago, agrega `BUSQUEDA_GOOGLE` con el valor `si` y vuelve a publicar: Gemini buscará en Google, también para el clima.
+- La pantalla, la voz, el acceso y el historial son copias de los de `claude/`, porque cada proyecto de Vercel solo publica su carpeta. Si arreglas algo en una, revisa la otra.
