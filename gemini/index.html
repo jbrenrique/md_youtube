@@ -322,7 +322,7 @@ function chat() {
     focus(turns[i].offsetHeight > pane.clientHeight + 4 ? pane : hear);
   }
 
-  // Gemini pidió el clima o una ruta: se consulta desde aquí y se le devuelve el resultado.
+  // Gemini pidió el clima, una ruta o una búsqueda: se consulta desde aquí y se le devuelve el resultado.
   async function route(args, signal) {
     let aqui;
     if (!args.origen) {
@@ -332,11 +332,16 @@ function chat() {
     const r = await fetch("api/ruta", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ ...args, aqui }) });
     return await r.json().catch(() => null) ?? { error: "El servicio de rutas no respondió." };
   }
+  async function search(args, signal) {
+    const r = await fetch("api/buscar", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify(args) });
+    return await r.json().catch(() => null) ?? { error: "El buscador no respondió." };
+  }
+  const WAIT = { clima: "Consultando el clima…", ruta: "Calculando la ruta…", buscar: "Buscando en internet…" };
   async function consult({ modelo, pasos, aqui }, signal) {
     const { weather } = await import("./clima.mjs");
     const calls = pasos.at(-1).parts.filter(p => p.functionCall).map(p => p.functionCall);
     const parts = await Promise.all(calls.map(async ({ id, name, args }) => ({
-      functionResponse: { ...(id && { id }), name, response: name === "clima" ? await weather(args, aqui, signal) : name === "ruta" ? await route(args ?? {}, signal) : { error: "Esa función no existe." } }
+      functionResponse: { ...(id && { id }), name, response: name === "clima" ? await weather(args, aqui, signal) : name === "ruta" ? await route(args ?? {}, signal) : name === "buscar" ? await search(args ?? {}, signal) : { error: "Esa función no existe." } }
     })));
     return { modelo, pasos: [...pasos, { role: "user", parts }] };
   }
@@ -377,7 +382,7 @@ function chat() {
           rest = lines.pop();
           for (const o of lines.filter(Boolean).map(l => JSON.parse(l))) {
             if (o.t) { answer += o.t; it.textContent = answer; }
-            if (o.pide) { wants = o.pide; answer = ""; it.textContent = wants.pasos.at(-1).parts.some(p => p.functionCall?.name === "ruta") ? "Calculando la ruta…" : "Consultando el clima…"; }
+            if (o.pide) { wants = o.pide; answer = ""; it.textContent = WAIT[wants.pasos.at(-1).parts.find(p => p.functionCall).functionCall.name] ?? "Consultando…"; }
             if (o.fuentes) sources = o.fuentes;
             if (o.sugerencias) hints = o.sugerencias;
             if (o.fin) end = o.fin;
@@ -490,19 +495,20 @@ function setup() {
       : !s.sirve ? "Google no aceptó la clave. Copia otra vez GEMINI_API_KEY en Vercel y vuelve a publicar."
       : !s.codigo ? "Falta CODIGO_ACCESO. Si ya lo pusiste, vuelve a publicar en Vercel."
       : !s.acceso ? "El CODIGO_ACCESO de Vercel no es igual al de esta página. Cópialo otra vez."
-      : `Los dos datos están en Vercel. Ya puedes agregar la app.${s.rutas ? " Las rutas también están activas." : ""}`;
+      : `Los dos datos están en Vercel. Ya puedes agregar la app.${s.rutas ? " Las rutas también están activas." : ""}${s.buscador ? " Tu clave del buscador también está puesta." : ""}`;
     done.hidden = !s.acceso || !s.clave || !s.sirve;
   }
   app.append(h("h1", "", "Hablar con Gemini"), h("p", "", "Haz esto una sola vez, desde este celular."),
     h("h2", "", "1. Saca tu clave de Gemini"),
     h("p", "", "Entra a ", link("https://aistudio.google.com/apikey", "Google AI Studio"), " con tu cuenta de Google, crea una clave y cópiala. No actives la facturación: así te quedas en el plan gratis."),
-    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados ni fotografíes documentos. Si activas tu ubicación, recibe el nombre de la zona donde estás, no el punto exacto. El punto exacto solo va a TomTom cuando pides una ruta."),
+    h("p", "", "En el plan gratis hay un límite de preguntas, y Google puede usarlas para mejorar sus productos. No dictes datos privados ni fotografíes documentos. Si activas tu ubicación, recibe el nombre de la zona donde estás, no el punto exacto. El punto exacto solo va a TomTom cuando pides una ruta. Si hace falta buscar en internet, el buscador Tavily recibe el tema y, a veces, tu ciudad."),
     h("h2", "", "2. Guarda dos datos en Vercel"),
     h("p", "", "En tu proyecto de Vercel abre Settings, Environment Variables, y agrega:"),
     h("p", "", h("b", "", "GEMINI_API_KEY"), ": la clave que copiaste. No la pegues en esta página."),
     h("p", "", h("b", "", "CODIGO_ACCESO"), ": este código, para que solo tú uses la app."),
     h("code", "", code), copy(code, "Copiar código"),
     h("p", "", h("b", "", "TOMTOM_API_KEY"), " (opcional): para preguntar cuánto tardas en llegar, con tráfico. Crea una cuenta gratis en ", link("https://my.tomtom.com/keys", "TomTom"), " y copia la clave que ya viene hecha."),
+    h("p", "", h("b", "", "TAVILY_API_KEY"), " (opcional): las noticias y búsquedas ya funcionan sin clave, con un límite bajo. Con una cuenta gratis de ", link("https://app.tavily.com", "Tavily"), " tienes 1,000 al mes, sin tarjeta."),
     h("p", "", "Después, en Deployments, abre el menú de la última publicación y elige Redeploy."),
     btn("go", check, "Comprobar"), msg, done);
 }
