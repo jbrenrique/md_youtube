@@ -11,13 +11,15 @@ const API = "https://generativelanguage.googleapis.com/v1beta/models/";
 const MODELS = ["gemini-helium", "gemini-3.5-flash-lite"];
 const MAX_MESSAGES = 21;
 const MAX_CHARS = 20000;
+const JPEG = "data:image/jpeg;base64,", MAX_PHOTO = 4000000;   // Vercel acepta hasta 4.5 MB por petición
 const MAX_STEPS = 6;   // consulta y resultado, hasta 3 veces por pregunta
 
 const SYSTEM = `Eres Gemini, de Google, y hablas con una persona que lleva unos lentes con una pantalla muy pequeña.
 Contesta en español de México aunque el dictado o las fuentes estén en inglés, salvo que te pidan otro idioma. Ve directo a la respuesta, en menos de 60 palabras; si te piden más detalle, puedes llegar a 150.
 Escribe texto corrido, sin Markdown, listas, emojis ni enlaces, porque también puede leerse en voz alta.
 Los mensajes llegan por dictado y pueden traer palabras mal reconocidas, sin acentos o partidas. Interpreta lo que la persona quiso decir por cómo suena, sin comentar los errores. Solo si de verdad no se entiende, pregunta en una frase corta qué quiso decir.
-No puedes ver la cámara, el calendario, los correos ni otros datos de su cuenta de Google.`;
+Solo ves lo que la persona fotografía con el botón Foto de la app: si pregunta por algo que tiene enfrente y no hay foto, dile que use ese botón. La foto viene de los lentes, así que muestra lo que tiene delante.
+No puedes ver el calendario, los correos ni otros datos de su cuenta de Google.`;
 const WITH_SEARCH = "Puedes buscar en internet. Hazlo solo cuando la respuesta dependa de datos del momento, como clima, noticias, precios, horarios o resultados. No anuncies que vas a buscar.";
 const WITH_ROUTES = "Para saber cuánto se tarda en llegar a un lugar usa la función ruta. Di los minutos, el destino que encontró y si hay tráfico. Si la persona dice casa o trabajo y no sabes la dirección, pídesela.";
 const NO_ROUTES = "No puedes calcular cuánto se tarda en llegar a un lugar: dilo y no inventes un tiempo.";
@@ -58,6 +60,8 @@ const canRoute = () => Boolean(process.env.TOMTOM_API_KEY?.trim()) && !canSearch
 function valid(messages) {
   return Array.isArray(messages) && messages.length > 0 && messages.length <= MAX_MESSAGES && messages.length % 2 === 1
     && messages.every((m, i) => m?.role === (i % 2 ? "assistant" : "user") && typeof m.content === "string" && m.content.trim())
+    && messages.every(m => m.foto === undefined || (m.role === "user" && typeof m.foto === "string" && m.foto.startsWith(JPEG) && m.foto.length <= MAX_PHOTO))
+    && messages.filter(m => m.foto).length <= 1
     && messages.reduce((n, m) => n + m.content.length, 0) <= MAX_CHARS;
 }
 
@@ -172,7 +176,7 @@ export async function POST(request) {
     : "No sabes dónde está la persona: si hace falta, pregúntale la ciudad.");
   const base = {
     systemInstruction: { parts: [{ text: system }] },
-    contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [...(m.foto ? [{ inlineData: { mimeType: "image/jpeg", data: m.foto.slice(JPEG.length) } }] : []), { text: m.content }] })),
     tools: [search ? { googleSearch: {} } : { functionDeclarations: canRoute() ? [WEATHER, ROUTE] : [WEATHER] }],
     generationConfig: { maxOutputTokens: 6000, thinkingConfig: { thinkingLevel: "low" } }
   };
