@@ -148,7 +148,7 @@ function chat() {
     if (busy) return busy.abort();
     quiet(); conv = { id: Date.now(), turns: [] }; last = ""; photo = "";
     pane.replaceChildren(h("div", "empty", h("h1", "", "Habla con Gemini"),
-      h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre esta página en el celular con ?configurar")));
+      h("p", "", code ? "Pellizca el cuadro y elige dictar" : "Falta tu acceso. Abre la app desde su icono, o esta página en el celular con ?configurar")));
     paint(); focus(ask);
     showSpot();
   }
