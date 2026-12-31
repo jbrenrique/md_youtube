@@ -332,9 +332,17 @@ function chat() {
     const r = await fetch("api/ruta", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ ...args, aqui }) });
     return await r.json().catch(() => null) ?? { error: "El servicio de rutas no respondió." };
   }
+  // Busca la función de Vercel si tiene clave; si no, buscan los lentes.
   async function search(args, signal) {
-    const r = await fetch("api/buscar", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify(args) });
-    return await r.json().catch(() => null) ?? { error: "El buscador no respondió." };
+    const ask = async body => {
+      const r = await fetch("api/buscar", { method: "POST", signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify(body) });
+      return await r.json().catch(() => null) ?? { error: "El buscador no respondió." };
+    };
+    const first = await ask(args);
+    if (!first.sinClave) return first;
+    const { find } = await import("./busqueda.mjs");
+    const got = await find(args, "", signal);
+    return got.falla ? ask({ ...args, falla: got.error }) : got;
   }
   const WAIT = { clima: "Consultando el clima…", ruta: "Calculando la ruta…", buscar: "Buscando en internet…" };
   async function consult({ modelo, pasos, aqui }, signal) {
@@ -508,7 +516,7 @@ function setup() {
     h("p", "", h("b", "", "CODIGO_ACCESO"), ": este código, para que solo tú uses la app."),
     h("code", "", code), copy(code, "Copiar código"),
     h("p", "", h("b", "", "TOMTOM_API_KEY"), " (opcional): para preguntar cuánto tardas en llegar, con tráfico. Crea una cuenta gratis en ", link("https://my.tomtom.com/keys", "TomTom"), " y copia la clave que ya viene hecha."),
-    h("p", "", h("b", "", "TAVILY_API_KEY"), " (opcional): las noticias y búsquedas ya funcionan sin clave, con un límite bajo. Con una cuenta gratis de ", link("https://app.tavily.com", "Tavily"), " tienes 1,000 al mes, sin tarjeta."),
+    h("p", "", h("b", "", "TAVILY_API_KEY"), " (opcional): para buscar noticias y otros datos del momento. Sin clave el límite es bajo y a veces falla. Con una cuenta gratis de ", link("https://app.tavily.com", "Tavily"), " tienes 1,000 al mes, sin tarjeta."),
     h("p", "", "Después, en Deployments, abre el menú de la última publicación y elige Redeploy."),
     btn("go", check, "Comprobar"), msg, done);
 }
