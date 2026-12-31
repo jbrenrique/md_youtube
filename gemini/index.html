@@ -372,19 +372,23 @@ function chat() {
 
     const messages = [...context(), { role: "user", content: text, foto: sent || undefined }];
     if (sent) for (const m of messages.slice(0, -1)) if (m.foto) { delete m.foto; m.content += "\n(Llevaba otra foto, anterior.)"; }
-    let answer = "", end = "", error = "", sources = [], hints = "";
+    let answer = "", end = "", error = "", sources = [], hints = "", timer = 0, slow = false;
+    // Si no llega nada en un buen rato, se avisa en lugar de dejar los puntos suspensivos.
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => { slow = true; control.abort(); }, 60000); };
     try {
       // Si la ubicación tarda o falla, se pregunta sin ella.
       const spotNow = await Promise.race([where().catch(() => null), new Promise(ok => setTimeout(ok, 5000))]);
       const ubicacion = spotNow ? { name: spotNow.name, lat: spotNow.lat, lon: spotNow.lon } : undefined;
       control.signal.throwIfAborted();
+      alive();
       for (let next, wants; ; next = await consult(wants, control.signal)) {
         wants = null;
-        const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages, ubicacion, seguir: next }) });
+        const r = await fetch(API, { method: "POST", signal: control.signal, headers: { "Content-Type": "application/json", ...auth(code) }, body: JSON.stringify({ messages, ubicacion, seguir: next }) }).finally(alive);
         if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || "El servidor no respondió. Intenta otra vez.");
         const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
         for (let rest = ""; ;) {
           const { done, value } = await reader.read();
+          alive();
           if (done) break;
           const lines = (rest + value).split("\n");
           rest = lines.pop();
@@ -402,8 +406,9 @@ function chat() {
       if (end === "refusal") { answer = ""; error = "Gemini no puede ayudar con eso."; }
       else if (!end && !error) error = "Se cortó la conexión.";
     } catch (e) {
-      error = control.signal.aborted ? "Detenido." : e instanceof TypeError ? "Sin conexión. Intenta otra vez." : e.message;
+      error = slow ? "Tardó demasiado. Intenta otra vez." : control.signal.aborted ? "Detenido." : e instanceof TypeError ? "Sin conexión. Intenta otra vez." : e.message;
     }
+    clearTimeout(timer);
     busy = null;
     answer = answer.trim();
     it.textContent = answer + (end === "max_tokens" ? "…" : "");

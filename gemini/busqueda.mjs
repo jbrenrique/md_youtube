@@ -13,12 +13,12 @@ export async function find({ consulta, periodo }, key, signal) {
     const r = await fetch("https://api.tavily.com/search", {
       method: "POST", signal: signal ? AbortSignal.any([signal, wait]) : wait,
       headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : { "X-Tavily-Access-Mode": "keyless" }) },
-      body: JSON.stringify({ query: cut(consulta, 400), country: "mexico", max_results: 6, include_published_date: true, ...(recent(periodo) && { time_range: RANGE[periodo] }) })
+      body: JSON.stringify({ query: cut(consulta, 400), country: "mexico", max_results: 5, include_published_date: true, ...(recent(periodo) && { time_range: RANGE[periodo] }) })
     });
     if (!r.ok) throw Object.assign(new Error(`Tavily ${r.status}`), { status: r.status });
     const { results = [] } = await r.json();
     if (!results.length) return { error: "La búsqueda no encontró nada. Dilo así: no significa que no haya pasado." };
-    return { resultados: results.map(x => ({ titulo: cut(x.title, 200), sitio: site(x.url), fecha: x.published_date ?? "sin fecha", texto: cut(x.content, 1000) })) };
+    return { resultados: results.map(x => ({ titulo: cut(x.title, 200), sitio: site(x.url), fecha: x.published_date ?? "sin fecha", texto: cut(x.content, 800) })) };
   } catch (e) {
     if (signal?.aborted) throw e;
     console.error("buscar", e.message);
