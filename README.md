@@ -37,6 +37,15 @@ La misma app trae un segundo widget, «Noticias», para no instalar otra desde e
 - Por eso las noticias solo funcionan en Vercel, no en GitHub Pages.
 - Los medios están en la lista `FEEDS` de `dolar/noticias.mjs`. Si uno falla, se usan los demás.
 
+## Viborita
+
+`viborita/index.html` es el juego clásico de la viborita, en un solo archivo y sin internet después de abrir.
+
+- Deslizar gira, el pellizco pausa o sigue y «atrás» regresa al menú con la partida en pausa. En el menú, izquierda y derecha cambian la velocidad.
+- Tolera gestos que llegan tarde: antes de chocar espera 450 ms por si llega el giro (`GRACE`) y guarda hasta dos giros seguidos.
+- El récord de cada velocidad se guarda solo en los lentes (`localStorage`).
+- Para instalarlo, abre `viborita/?instalar` en el celular con la app Meta AI.
+
 ## Hablar con Claude
 
 `claude/` es una app aparte: dictas una pregunta en los lentes y lees la respuesta de Claude.

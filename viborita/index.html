@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="El juego de la viborita para los Meta Ray-Ban Display, con los gestos de la Neural Band.">
+<meta name="application-name" content="Viborita">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Viborita</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="96x96" href="icono.png">
+<style>
+:root{--ink:#f4f1e8;--soft:#b9b6ad;--line:#4a4a47;--on:#7dff6b}
+*{box-sizing:border-box;margin:0;padding:0}
+/* 1rem = 10 px en la pantalla de 600x600; en otros tamaños todo crece o se encoge junto. */
+html{font-size:min(calc(100vw / 60),calc(100vh / 60))}
+body{height:100vh;overflow:hidden;background:#000;color:var(--ink);font:2.4rem/1.25 system-ui,Roboto,sans-serif;display:grid;place-items:center}
+button{font:inherit;color:inherit;background:none;border:0}
+[hidden]{display:none!important}
+#app{position:relative;width:60rem;height:60rem;padding:2.2rem 3rem}
+#top{display:flex;justify-content:space-between;align-items:baseline;height:5.4rem;font-variant-numeric:tabular-nums}
+#points{font-size:4rem;line-height:1;font-weight:700}
+#best{color:var(--soft)}
+#best.new{color:var(--on)}
+#board{display:block;width:54rem;height:46.8rem;outline:0}
+#hint{height:3.4rem;margin-top:.6rem;text-align:center;color:var(--soft)}
+#panel{position:absolute;left:3rem;right:3rem;top:27.6rem;height:26.8rem;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#panel h1{font-size:4.4rem;line-height:1.1}
+#text{margin-top:.6rem;color:var(--soft)}
+#speed{display:flex;align-items:center;gap:1.8rem;margin-top:1.4rem;font-size:2.8rem;font-weight:600}
+#speed b{min-width:15rem}
+#speed span{color:var(--soft)}
+#go{margin-top:1.6rem;height:7.6rem;min-width:30rem;padding:0 3rem;border:.4rem solid var(--on);border-radius:1.8rem;background:#16300f;font-size:3rem;font-weight:700;outline:0}
+/* Página para el celular */
+.setup{display:block;height:auto;padding:28px 24px;overflow:auto;font-size:18px;line-height:1.5}
+.setup h1{font-size:30px;margin-bottom:12px}
+.setup a{display:block;margin:24px 0;padding:18px;border-radius:14px;background:var(--on);color:#000;font-weight:700;text-align:center;text-decoration:none}
+</style>
+</head>
+<body>
+<main id="app">
+  <div id="top"><p id="points">0</p><p id="best"></p></div>
+  <canvas id="board" tabindex="0" role="application" aria-label="Tablero de la viborita"></canvas>
+  <p id="hint"></p>
+  <section id="panel" hidden>
+    <h1 id="title"></h1>
+    <p id="text" role="status"></p>
+    <p id="speed"><span>◀</span><b id="level"></b><span>▶</span></p>
+    <button id="go" type="button"></button>
+  </section>
+</main>
+<script>
+"use strict";
+/* Pulsera: deslizar llega como flechas y pellizcar como Enter.
+   "Atrás" llega como popstate: regresa del tablero al menú y deja la partida en pausa. */
+const COLS = 15, ROWS = 13, CELL = 36;
+const LEVELS = [
+  { id: "lenta", name: "Lenta", ms: 320 },
+  { id: "normal", name: "Normal", ms: 230 },
+  { id: "rapida", name: "Rápida", ms: 155 }
+];
+const GRACE = 450;    // antes de chocar la viborita espera este tiempo, por si el gesto llega tarde
+const SETTLE = 700;   // al perder se ignora el pellizco un momento, para no empezar otra sin querer
+const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+const opposite = (a, b) => a[0] === -b[0] && a[1] === -b[1];
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("viborita." + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("viborita." + k, JSON.stringify(v)); } catch {} }
+};
+
+// screen: menu | ready | play | pause | over
+let screen = "menu", level = Math.max(0, LEVELS.findIndex(l => l.id === store.get("level", "lenta")));
+let records = store.get("records", {});
+let game = null, timer = 0, overAt = 0;
+
+function newGame() {
+  const y = ROWS >> 1;
+  const g = { level, snake: [[5, y], [4, y], [3, y]], moved: [1, 0], queue: [], waiting: false, points: 0, fresh: false, food: null };
+  g.food = place(g);
+  return g;
+}
+function place(g) {
+  const free = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
+    if (!g.snake.some(c => same(c, [x, y]))) free.push([x, y]);
+  return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+}
+const ahead = d => [game.snake[0][0] + d[0], game.snake[0][1] + d[1]];
+function deadly(cell) {
+  const [x, y] = cell;
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return true;
+  // La cola se quita en este paso, salvo que la viborita coma.
+  const body = game.food && same(cell, game.food) ? game.snake : game.snake.slice(0, -1);
+  return body.some(c => same(c, cell));
+}
+
+const pace = () => LEVELS[game.level].ms * Math.max(.7, 1 - game.points * .01);
+function plan(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
+
+function tick() {
+  if (screen !== "play") return;
+  if (game.waiting) return finish(false);
+  const d = game.queue.shift() || game.moved;
+  if (!deadly(ahead(d))) return advance(d);
+  game.waiting = true; game.queue = [];
+  draw();
+  plan(GRACE);
+}
+
+function advance(d) {
+  const head = ahead(d);
+  game.snake.unshift(head);
+  game.moved = d; game.waiting = false;
+  if (same(head, game.food)) {
+    game.points++;
+    const id = LEVELS[game.level].id;
+    // Se guarda al momento, por si los lentes cierran la app a media partida.
+    if (game.points > (records[id] || 0)) { records[id] = game.points; game.fresh = true; store.set("records", records); }
+    game.food = place(game);
+    if (!game.food) return finish(true);
+  } else game.snake.pop();
+  draw();
+  plan(pace());
+}
+
+function turn(d) {
+  if (game.waiting) {
+    if (!opposite(d, game.moved) && !deadly(ahead(d))) advance(d);
+    return;
+  }
+  const last = game.queue.at(-1) || game.moved;
+  // Hasta dos giros en espera, para dar una vuelta en U con dos gestos seguidos.
+  if (game.queue.length < 2 && !same(d, last) && !opposite(d, last)) game.queue.push(d);
+}
+
+function finish(won) { game.won = won; overAt = Date.now(); show("over"); }
+
+function show(next) {
+  clearTimeout(timer);
+  screen = next;
+  draw();
+  ($("panel").hidden ? $("board") : $("go")).focus({ preventScroll: true });
+}
+function run() { game.waiting = false; show("play"); plan(pace()); }
+function enter() {          // del menú al tablero
+  if (!resumable()) game = newGame();
+  history.pushState({ board: true }, "");
+  show(game.started ? "pause" : "ready");
+}
+const resumable = () => game && screen !== "over" && game.started && game.level === level;
+
+function draw() {
+  const menu = screen === "menu", over = screen === "over";
+  const shown = LEVELS[menu || !game ? level : game.level], best = records[shown.id] || 0;
+  $("points").textContent = menu ? "" : game.points;
+  $("best").textContent = menu || !game.fresh ? `Récord: ${best}` : "¡Nuevo récord!";
+  $("best").className = !menu && game.fresh ? "new" : "";
+  $("hint").textContent = { ready: "Desliza para empezar", play: "", pause: "En pausa. Desliza o pellizca para seguir." }[screen] || "";
+  $("panel").hidden = !menu && !over;
+  $("speed").hidden = !menu;
+  if (menu) {
+    $("title").textContent = "Viborita";
+    $("text").textContent = "Desliza para girar, pellizca para pausar";
+    $("level").textContent = shown.name;
+    $("go").textContent = resumable() ? "Seguir partida" : "Jugar";
+  } else if (over) {
+    $("title").textContent = game.won ? "¡Llenaste el tablero!" : "¡Chocaste!";
+    $("text").textContent = `${game.points} ${game.points === 1 ? "punto" : "puntos"}. ${game.fresh ? "Es tu nuevo récord." : `Tu récord: ${best}.`}`;
+    $("go").textContent = "Jugar otra vez";
+  }
+  paint(menu ? COVER : game, menu || over);
+}
+
+const COVER = {
+  snake: [[9, 2], [8, 2], [7, 2], [6, 2], [6, 3], [6, 4], [5, 4], [4, 4], [3, 4], [3, 3], [3, 2], [2, 2], [1, 2]],
+  moved: [1, 0], food: [12, 2]
+};
+const canvas = $("board"), c = canvas.getContext("2d");
+function paint(g, covered) {
+  const scale = Math.min(2, devicePixelRatio || 1) * Math.max(1, innerHeight / 600);
+  const w = Math.round(COLS * CELL * scale), h = Math.round(ROWS * CELL * scale);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  c.setTransform(w / (COLS * CELL), 0, 0, h / (ROWS * CELL), 0, 0);
+  c.clearRect(0, 0, COLS * CELL, ROWS * CELL);
+  const mid = ([x, y]) => [x * CELL + CELL / 2, y * CELL + CELL / 2];
+  if (g !== COVER) {
+    c.strokeStyle = g.waiting || (screen === "over" && !g.won) ? "#ff6b57" : "#77746c";
+    c.lineWidth = 3;
+    c.strokeRect(1.5, 1.5, COLS * CELL - 3, ROWS * CELL - 3);
+  }
+  // El cuerpo es una sola línea gruesa: se lee mejor que cuadros sueltos.
+  c.strokeStyle = screen === "pause" ? "#4f9e45" : "#5fd350";
+  c.lineWidth = CELL - 10; c.lineCap = c.lineJoin = "round";
+  c.beginPath();
+  g.snake.forEach((cell, i) => c[i ? "lineTo" : "moveTo"](...mid(cell)));
+  c.stroke();
+  const [hx, hy] = mid(g.snake[0]), [dx, dy] = g.moved;
+  c.fillStyle = "#b6ff9e";
+  c.beginPath(); c.arc(hx, hy, CELL / 2 - 2, 0, 7); c.fill();
+  c.fillStyle = "#000";
+  for (const s of [-1, 1]) { c.beginPath(); c.arc(hx + dx * 5 - dy * 6 * s, hy + dy * 5 + dx * 6 * s, 3, 0, 7); c.fill(); }
+  if (g.food) {
+    const [fx, fy] = mid(g.food);
+    c.fillStyle = "#ff6b57";
+    c.beginPath(); c.arc(fx, fy + 2, CELL / 2 - 6, 0, 7); c.fill();
+    c.strokeStyle = "#b6ff9e"; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(fx, fy - 9); c.lineTo(fx + 5, fy - 15); c.stroke();
+  }
+  if (covered && g !== COVER) {     // deja libre el lugar del mensaje
+    c.clearRect(3, 199, COLS * CELL - 6, ROWS * CELL - 202);
+  }
+}
+
+function press() {
+  if (screen === "menu") enter();
+  else if (screen === "play") show("pause");
+  else if (screen === "ready" || screen === "pause") { game.started = true; run(); }
+  else if (Date.now() - overAt > SETTLE) { game = newGame(); show("ready"); }
+}
+function swipe(d) {
+  if (screen === "menu") {
+    if (!d[0]) return;
+    level = Math.min(LEVELS.length - 1, Math.max(0, level + d[0]));
+    store.set("level", LEVELS[level].id);
+    draw();
+  } else if (screen === "play") turn(d);
+  else if (screen === "ready" || screen === "pause") { game.started = true; turn(d); run(); }
+}
+
+function start() {
+  addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) press(); }
+    else if (DIRS[e.key]) { e.preventDefault(); if (!e.repeat) swipe(DIRS[e.key]); }
+  });
+  $("go").onclick = press;       // para probar con ratón; Enter ya no genera este clic
+  addEventListener("popstate", () => {
+    if (screen === "over") game = null;
+    if (history.state?.board) { game ||= newGame(); show(game.started ? "pause" : "ready"); }
+    else show("menu");
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "play") show("pause"); });
+  addEventListener("resize", draw);
+  history.replaceState(null, "");
+  show("menu");
+}
+
+if (new URLSearchParams(location.search).has("instalar")) {
+  const app = new URL("./", location.href).href;
+  document.body.className = "setup";
+  document.body.innerHTML = `<h1>Viborita en tus lentes</h1>
+    <p>Abre esta página en el celular donde tienes la app Meta AI y toca el botón.</p><a>Agregar a mis lentes</a>`;
+  document.querySelector("a").href = `fb-viewapp://web_app_deep_link?appName=Viborita&appUrl=${encodeURIComponent(app)}`;
+} else start();
+</script>
+</body>
+</html>
